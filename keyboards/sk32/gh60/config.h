@@ -1,0 +1,78 @@
+/* Copyright 2026 SK32
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#pragma once
+
+/* 矩阵尺寸（MATRIX_ROWS 5 / MATRIX_COLS 15）由 keyboard.json 的
+ * matrix_size 生成。按键扫描由 SK32F077 的 KBCU 外设完成，扫描输出（COL）
+ * 与 LED 阴极共用，KEY0..KEY4 为行输入。引脚与复用功能见 kbcu_gh60.h。*/
+
+/* 进入 Bootloader 的按键：Esc（矩阵 0,0）
+ * 注意 KBCU 全硬件扫描，BOOTMAGIC 通过矩阵扫描结果生效。*/
+#define BOOTMAGIC_LITE_ROW 0
+#define BOOTMAGIC_LITE_COLUMN 0
+
+/* -------------------------------------------------------------------------
+ * KBCU 时序参数（见下方宏定义）
+ * ------------------------------------------------------------------------- */
+/* 对齐厂商 SK32F077x_RGBKeyboardSTK 例程的独立扫描模式配置：
+ * ColumnsCycleValue 取 4（列有效窗口宽度），过大（如 0x7F）会让相邻列同时
+ * 被拉低，按一个键读出整排鬼键；ClockDivision 取 9 使列周期约 35µs，与厂商
+ * 参考设计 16 列 2KHz（31µs/列）相当，行线有足够时间恢复，否则扫描过快会
+ * 让连续多列读到同一个按键；DeadTime 0、Flicker 0。 */
+#define KBCU_COLUMNS_NUM 17
+#define KBCU_COLUMNS_CYCLE_VALUE 0x04
+#define KBCU_COLUMNS_CYCLE_COUNT 0xFF
+#define KBCU_CLOCK_DIVISION 9
+#define KBCU_DEAD_TIME 0x00
+#define KBCU_FLICKER_LENGTH 0x00
+#define KBCU_COLUMN_MASK 0x00
+
+/* 每个灯位字的亮度屏蔽字节（mask）：0 为最亮（厂商 BrightnessMax - 1 - 亮度） */
+#define KBCU_LED_MASK 0x00
+
+/* USB 总线挂起时让核心真正进入 Cortex-M0 的 STOP 深睡眠（默认的挂起流程
+ * 只是 wait_ms(17) 空转，KBCU 与 DMA 照常运行，挂起功耗几乎不降）。
+ * 打开后由 hal_low_power_lld 提供 STOP 进入/恢复，按键活动与 USB resume
+ * 都能把核心唤醒；具体流程见 kbcu_suspend.c。 */
+#define SK32_HAL_USE_LOWPOWER TRUE
+
+/* -------------------------------------------------------------------------
+ * RGB Matrix
+ * 61 颗灯珠按 5 行 x 15 列排布，KBCU 每个 (列, 行) 灯位一个 32 位字，
+ * 由 DMA 循环送入，支持逐灯颜色（详见 kbcu_rgb.c）。
+ * ------------------------------------------------------------------------- */
+#define RGB_MATRIX_TIMEOUT 0
+#define RGB_MATRIX_SLEEP
+#define RGB_MATRIX_MAXIMUM_BRIGHTNESS 250
+#define RGB_MATRIX_DEFAULT_VAL 250
+#define RGB_MATRIX_DEFAULT_SPD 127
+#define RGB_MATRIX_DEFAULT_MODE RGB_MATRIX_CYCLE_LEFT_RIGHT
+#define RGB_MATRIX_KEYPRESSES
+#define RGB_MATRIX_FRAMEBUFFER_EFFECTS
+
+/* 启用的灯效 */
+#define ENABLE_RGB_MATRIX_BREATHING
+#define ENABLE_RGB_MATRIX_CYCLE_ALL
+#define ENABLE_RGB_MATRIX_CYCLE_LEFT_RIGHT
+#define ENABLE_RGB_MATRIX_CYCLE_UP_DOWN
+#define ENABLE_RGB_MATRIX_CYCLE_OUT_IN
+#define ENABLE_RGB_MATRIX_CYCLE_PINWHEEL
+#define ENABLE_RGB_MATRIX_CYCLE_SPIRAL
+#define ENABLE_RGB_MATRIX_DUAL_BEACON
+#define ENABLE_RGB_MATRIX_RAINBOW_PINWHEELS
+#define ENABLE_RGB_MATRIX_SOLID_REACTIVE_SIMPLE
+#define ENABLE_RGB_MATRIX_SPLASH
