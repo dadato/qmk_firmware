@@ -6,13 +6,15 @@ Unit）外设完成，不使用任何矩阵 GPIO 轮询或外部 LED 驱动芯�
 
 - 原理图来源：立创EDA 专业版工程 "SK32F077 GH60 三模机械键盘" V1.1
 - 本键盘只实现有线（USB）部分，工程中的无线 / 充电 / 电池管理电路不参与
+- 引脚分配、RGB 帧格式等硬件细节见 [hardware.md](hardware.md)
 
 ## 硬件解读
 
 ### 1. 矩阵拓扑
 
-原理图中 61 颗按键开关与 61 颗 3528 反贴 RGB 灯珠（`KAILH_WS2182B_3528`，
-实际按 ROW×COL 矩阵使用，不是串行 WS2812）共用一套 5 行 × 15 列的扫描网络：
+原理图中 61 颗灯珠（符号标为 `KAILH_WS2182B_3528`，实际物料是普通共阴 RGB
+灯珠，按 ROW×COL 矩阵驱动，不是串行 WS2812），与 61 个按键开关共用一套
+5 行 × 15 列的扫描网络：
 
 | 方向 | 网络 | 用途 |
 | ---- | ---- | ---- |
@@ -24,8 +26,8 @@ Unit）外设完成，不使用任何矩阵 GPIO 轮询或外部 LED 驱动芯�
 天然把按键扫描与 LED 显示同步，CPU 只需读寄存器、写寄存器。
 
 灯珠阳极按行并联（同一行所有灯珠的 R 共接 ROWx_R、G 共接 ROWx_G、B 共接
-ROWx_B），阴极按列扫描，因此 **颜色分辨率是"每行一色"**：5 行 = 5 组
-R/G/B 占空比。QMK 侧按每颗灯给色，驱动在 flush 时按行求平均后写入。
+ROWx_B），阴极按列扫描，每个列周期内 DMA 把该列 5 个灯位字一次写入
+`LEDR0..LEDR4`，因此每颗灯可以有独立颜色。
 
 ### 2. 按键与矩阵坐标
 
@@ -87,27 +89,30 @@ SK32F077 的 KBCU 引脚全部工作在复用功能（AF）模式，AF 号取自
 | ---- | ---- | ---- |
 | `columns_num` | 17 | 扫描 0..16（含两条空列），CR0.CS = 2 |
 | `columns_cycle_count`（ARR） | 0xFF | 8 位占空比满量程 |
-| `columns_cycle_value`（CCR） | 0x7F | 列内 LED 点亮窗口最大 |
+| `columns_cycle_value`（CCR） | 0x04 | 列有效窗口，过宽会造成鬼键 |
 | `clock_division`（PSC） | 9 | 72MHz / 10 = 7.2MHz 计数时钟 |
-| `dead_time` | 2 | 列间死区，抑制鬼键 |
+| `dead_time` | 0 | 列间死区 |
 | `key_effective_level` / `columns_effective_level` | LOW | 开关接法为低有效 |
 | `flicker_length` | 0 | 不做消隐 |
 
-列周期 ≈ 35.5µs，整帧 ≈ 0.6ms（约 1.7kHz），远高于 QMK 的扫描与灯效刷新需求。
+列周期 ≈ 35µs，整帧 ≈ 0.6ms（约 1.7kHz），远高于 QMK 的扫描与灯效刷新需求。
+参数取值的实测依据见 [hardware.md](hardware.md) 第 6 节。
 
 ### 5. 软件结构
 
 | 文件 | 作用 |
 | ---- | ---- |
 | `kbcu_matrix.c` | AF 引脚配置、KBCU 启动、`matrix_scan_custom()` 读 KSR 拼装矩阵、帧边界提交 LED 帧 |
-| `kbcu_rgb.c` | `RGB_MATRIX_DRIVER = custom` 驱动实现（每颗灯缓存颜色，flush 时按行平均写入 LEDR） |
+| `kbcu_rgb.c` | `RGB_MATRIX_DRIVER = custom` 驱动实现（缓存每颗灯颜色，flush 时写入 `kbcu_led_frame`） |
+| `kbcu_suspend.c` | USB 挂起进入 STOP、按键/总线唤醒与恢复 |
+| `hardware.md` | 硬件连接说明（引脚、帧格式、实测特性） |
 | `config.h` | KBCU 时序参数、RGB 默认值与灯效开关 |
-| `keyboard.json` | 矩阵尺寸、61 键布局、61 个 LED 位置 |
+| `keyboard.json` | 矩阵尺寸、61 键布局、75 个 LED 位置（5 × 15 全网格） |
 
-LEDR 寄存器通过 DMA1 通道 4（请求码 0x2E）以内存→外设方式写入：
-一次传输 5 行 × 4 字节（R、G、B、mask）= 20 字节，正好对应硬件一个完整帧，
-因此 `matrix_scan_custom()` 在 `SR.FRAMEF` 置位时重新装载 DMA，避免颜色
-错行。
+LEDR 寄存器通过 DMA 以内存→外设方式循环写入，一次 burst = 5 行 × 4 字节，
+DMA 启动后持续运行，固件只改 RAM 里的帧缓冲。写入时需要注意两点：DMA 比
+列扫描超前一个 burst（`COLn` 取 `buf[n-1]`），以及全 0 的灯位字会让整列常亮，
+具体见 [hardware.md](hardware.md) 第 4 节。
 
 ## 键位
 
