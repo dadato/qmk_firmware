@@ -19,6 +19,9 @@
 #include <hal.h>
 
 #include "usb_main.h"
+#ifdef WB_WIRELESS_ENABLE
+#    include "wb_host.h"
+#endif
 
 /* TMK includes */
 #include "report.h"
@@ -152,9 +155,15 @@ void protocol_pre_init(void) {
 
     /* Wait until USB is active */
 #ifdef USB_WAIT_FOR_ENUMERATION
+#    ifdef WB_WIRELESS_ENABLE
+    for (uint8_t attempts = 0; USB_DRIVER.state != USB_ACTIVE && attempts < 20; ++attempts) {
+        wait_ms(50);
+    }
+#    else
     while (USB_DRIVER.state != USB_ACTIVE) {
         wait_ms(50);
     }
+#    endif
 #endif
 
     /* Do need to wait here!
@@ -173,6 +182,12 @@ void protocol_post_init(void) {
 
 void protocol_pre_task(void) {
     usb_event_queue_task();
+
+#ifdef WB_WIRELESS_ENABLE
+    if (wb_host_is_wireless()) {
+        return;
+    }
+#endif
 
 #if !defined(NO_USB_STARTUP_CHECK)
     if (USB_DRIVER.state == USB_SUSPENDED) {
