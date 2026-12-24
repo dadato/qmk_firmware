@@ -55,7 +55,10 @@
  * 61 颗灯珠按 5 行 x 15 列排布，KBCU 每个 (列, 行) 灯位一个 32 位字，
  * 由 DMA 循环送入，支持逐灯颜色（详见 kbcu_rgb.c）。
  * ------------------------------------------------------------------------- */
-#define RGB_MATRIX_TIMEOUT 0
+#define ADC_RESOLUTION ADC_CFGR1_RES_12BIT
+#define ADC_SAMPLING_RATE ADC_SMPR_SMP_239P5
+
+#define RGB_MATRIX_TIMEOUT 60000
 #define RGB_MATRIX_SLEEP
 #define RGB_MATRIX_MAXIMUM_BRIGHTNESS 250
 #define RGB_MATRIX_DEFAULT_VAL 250

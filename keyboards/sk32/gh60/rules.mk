@@ -1,10 +1,14 @@
 # MCU name: SK32F077 (3Think Cortex-M0)
 MCU = SK32F077
+LTO_ENABLE = yes
+# Avoid Windows lto-wrapper spawning an MSYS make with native path quoting.
+LDFLAGS += -flto=1
 
-# 64 KB image (46 KB application, tail 2 KB page reserved for EEPROM).
+# 64 KB image (51 KB application at 0x08002C00, tail 2 KB page reserved for EEPROM).
 MCU_LDSCRIPT = SK32F077x8
 
-# sk32duino: DFU bootloader at 0x08000000 (16 KB), VID:PID 1EAF:0003.
+# 11 KB IAP bootloader at 0x08000000 (sk_-boot_-tool, VID:PID 2E3C:AF01).
+# QK_BOOT 走的是 sk32duino 那套"魔数 0x200001F0 + 复位"握手，IAP BOOT 认同一个槽位。
 BOOTLOADER = sk32duino
 
 # 内部 Flash 模拟 EEPROM（末 2 KB 页，磨损均衡）
@@ -31,3 +35,13 @@ RGB_MATRIX_ENABLE = yes
 SRC += kbcu_matrix.c
 SRC += kbcu_rgb.c
 SRC += kbcu_suspend.c
+
+ANALOG_DRIVER_REQUIRED = yes
+OPT_DEFS += -DWB_WIRELESS_ENABLE -DWB_TX_QUEUE_SIZE=8
+EXTRAINCDIRS += lib/qmk_wireless/bridge_fw_client
+SRC += lib/qmk_wireless/bridge_fw_client/wb_proto.c \
+       lib/qmk_wireless/bridge_fw_client/wb_session.c \
+       lib/qmk_wireless/bridge_fw_client/wb_uart.c \
+       lib/qmk_wireless/bridge_fw_client/wb_host.c \
+       lib/qmk_wireless/bridge_fw_client/wb_kbd.c \
+       lib/qmk_wireless/bridge_fw_client/wb_kbd_qmk.c

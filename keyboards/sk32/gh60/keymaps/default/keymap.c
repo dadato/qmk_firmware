@@ -15,10 +15,12 @@
  */
 
 #include QMK_KEYBOARD_H
+#include "wb_keycodes.h"
+#include "wb_host.h"
 
 enum layer_names {
     _BASE, /* 图层 0：标准 60% ANSI */
-    _FN,   /* 图层 1：按住右 Shift 左侧的 MO(1) 进入 */
+    _FN,   /* 图层 1：按住底行右 Ctrl 左侧的 MO(1) 进入 */
 };
 
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
@@ -30,17 +32,12 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         KC_LCTL, KC_LGUI, KC_LALT, KC_SPC,  KC_RALT, KC_RGUI, MO(_FN), KC_RCTL
     ),
 
-    /* 图层 1：除四个功能键外全部透明
-     *   Backspace -> 启动（进入 Bootloader）
-     *   [         -> 明亮▼（降低 RGB 亮度）
-     *   ]         -> 明亮▲（提高 RGB 亮度）
-     *   \         -> 切换BL（RGB 灯光开关）
-     */
+    /* FN: F1..F12, three BLE slots, receiver/USB, pairing, navigation and RGB. */
     [_FN] = LAYOUT_60_ansi(
-        _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, QK_BOOT,
-        _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, RM_VALD, RM_VALU, RM_TOGG,
-        _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______,
-        _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______,
+        WB_UNPAIR_ALL, KC_F1, KC_F2, KC_F3, KC_F4, KC_F5, KC_F6, KC_F7, KC_F8, KC_F9, KC_F10, KC_F11, KC_F12, QK_BOOT,
+        _______, WB_PROFILE_1, WB_PROFILE_2, WB_PROFILE_3, WB_KC_2G4, WB_KC_USB, _______, _______, _______, _______, WB_PAIR, RM_VALD, RM_VALU, RM_TOGG,
+        _______, _______, _______, _______, _______, _______, _______, _______, KC_HOME, KC_UP, KC_END, _______, KC_ENT,
+        _______, RM_PREV, RM_NEXT, _______, _______, _______, _______, KC_LEFT, KC_DOWN, KC_RGHT, _______, _______,
         _______, _______, _______, _______, _______, _______, _______, _______
     ),
 };
@@ -53,7 +50,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
  * 只改 RAM 里的 keymap_config，不写 EEPROM：每次开机都按实际接入的主机
  * 重新判定，避免把上次的结果固化下来，也不与 BOOTMAGIC 的设置互相覆盖。 */
 bool process_detected_host_os_user(os_variant_t os) {
-    bool is_apple = (os == OS_MACOS) || (os == OS_IOS);
+    bool is_apple = !wb_host_is_wireless() && ((os == OS_MACOS) || (os == OS_IOS));
 
     keymap_config.swap_lalt_lgui = is_apple;
     keymap_config.swap_ralt_rgui = is_apple;

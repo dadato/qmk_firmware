@@ -1,0 +1,282 @@
+#include "quantum.h"
+#include "hal.h"
+#include "analog.h"
+#include "hal_low_power_lld.h"
+#include "kbcu_gh60.h"
+#include "wb_kbd.h"
+#include "wb_keycodes.h"
+#include "wb_host.h"
+#include "wb_session.h"
+
+#define PA0 PAL_LINE(GPIOA, 0)
+#define PA1 PAL_LINE(GPIOA, 1)
+#define PB5 PAL_LINE(GPIOB, 5)
+#define PB6 PAL_LINE(GPIOB, 6)
+#define PC0 PAL_LINE(GPIOC, 0)
+#define PC1 PAL_LINE(GPIOC, 1)
+#define PC2 PAL_LINE(GPIOC, 2)
+#define PC13 PAL_LINE(GPIOC, 13)
+#define PC14 PAL_LINE(GPIOC, 14)
+#define PC15 PAL_LINE(GPIOC, 15)
+#define PF0 PAL_LINE(GPIOF, 0)
+
+static wb_kbd_t wireless;
+static bool sleeping;
+static bool usb_suspended;
+static uint32_t saved_config;
+static uint32_t config_changed_at;
+static uint8_t preferred_mode = WB_KBD_MODE_BLE;
+static uint8_t preferred_profile = 1;
+static uint8_t critical_samples;
+static uint32_t last_recovery;
+static bool recovering;
+static bool clear_held;
+static bool clear_requested;
+static uint32_t clear_pressed_at;
+
+static const WDGConfig watchdog_config = {
+    .pr = SK32_IWDG_PR_DIV256,
+    .rlr = SK32_IWDG_RL(4095),
+    .winr = SK32_IWDG_WIN_DISABLED,
+};
+
+void gh60_watchdog_feed(void) {
+    wdgReset(&WDGD1);
+}
+
+void gh60_boost_enable(void) {
+    /* +5V also supplies MCU VDD/VDDA: never remove it while executing. */
+    palSetLine(PF0);
+}
+
+static void module_power(bool on) {
+    palWriteLine(PC2, on ? PAL_HIGH : PAL_LOW);
+}
+
+static void sleep_enter(void) {
+    sleeping = true;
+    palSetLine(PB5);
+    palClearLine(PC13);
+    palClearLine(PC14);
+    palClearLine(PC15);
+    kbcu_suspend_enter();
+}
+
+static void sleep_leave(void) {
+    gh60_boost_enable();
+    if (sleeping) {
+        kbcu_suspend_leave();
+        sleeping = false;
+        led_update_kb(host_keyboard_led_state());
+    }
+}
+
+void gh60_usb_suspend(bool suspended) {
+    usb_suspended = suspended;
+    if (suspended) {
+        palSetLine(PB5);
+        palClearLine(PC13);
+        palClearLine(PC14);
+        palClearLine(PC15);
+    } else {
+        gh60_boost_enable();
+        led_update_kb(host_keyboard_led_state());
+    }
+}
+
+static bool battery_sample(uint16_t *mv, uint8_t *pct, bool *charging) {
+    *charging = !palReadLine(PB6);
+    /* R31/R32 may both be fitted: PC1 must never source current. */
+    palClearLine(PC1);
+    palSetLineMode(PC1, PAL_MODE_OUTPUT_OPENDRAIN);
+    int16_t raw = analogReadPin(PC0);
+    adcSK32EnableVREF(&ADCD1);
+    wait_us(20);
+    int16_t reference = adc_read(TO_MUX(17, 0));
+    adcSK32DisableVREF(&ADCD1);
+    uint16_t calibration = *(const uint16_t *)0x1FFFF7BA;
+    if (raw <= 0 || reference <= 0 || calibration == 0 || calibration > 4095) {
+        return false;
+    }
+    /* Factory VREFINT calibration is measured at VDDA=5.0V. */
+    uint32_t vdda = 5000UL * calibration / reference;
+    uint32_t voltage = (uint32_t)raw * vdda * 1510ULL / (4095UL * 510UL);
+    if (vdda < 2000 || vdda > 5500 || voltage < 2500 || voltage > 4500) {
+        return false;
+    }
+    static uint16_t filtered;
+    filtered = filtered ? (3UL * filtered + voltage) / 4UL : voltage;
+    *mv = filtered;
+    static const uint16_t curve[] = {3300, 3500, 3600, 3650, 3700, 3750, 3800, 3900, 4000, 4100, 4200};
+    uint8_t level = 0;
+    while (level < 10 && filtered >= curve[level + 1]) {
+        ++level;
+    }
+    *pct = filtered <= curve[0] ? 0 : level == 10 ? 100 :
+           level * 10 + (filtered - curve[level]) * 10 / (curve[level + 1] - curve[level]);
+    if (!*charging && !wb_kbd_board_usb_present() && filtered < 3350) {
+        if (critical_samples < 3) {
+            ++critical_samples;
+        }
+    } else {
+        critical_samples = 0;
+    }
+    return true;
+}
+
+static uint32_t idle_elapsed(void) {
+    for (uint8_t row = 0; row < MATRIX_ROWS; ++row) {
+        if (matrix_get_row(row)) {
+            return 0;
+        }
+    }
+    return last_input_activity_elapsed();
+}
+
+static const wb_kbd_cfg_t wireless_config = {
+    .link = {
+        .tx_line = PA0, .rx_line = PA1,
+        .mode_line = PAL_NOLINE, .pair_line = PAL_NOLINE, .nreset_line = PAL_NOLINE,
+        .uart_pal_mode = PAL_MODE_ALTERNATE(10) | PAL_SK32_OSPEED_MID,
+        .baud = 921600,
+    },
+    .identity = {
+        .ble_manufacturer = "SK32", .ble_product = "GH60 Trimode",
+        .ble_name = "GH60", .max_ble_profiles = 3,
+    },
+    .battery = {.sample = battery_sample},
+    .policy = {.idle_timeout_ms = 60000, .standby_timeout_ms = 300000, .sleep_timeout_ms = 1800000},
+    .hooks = {.idle_elapsed_ms = idle_elapsed, .module_power = module_power, .mcu_sleep = sleep_enter, .mcu_wake = sleep_leave},
+};
+
+void keyboard_pre_init_kb(void) {
+    palSetLine(PF0);
+    palSetLineMode(PF0, PAL_MODE_OUTPUT_PUSHPULL);
+    palClearLine(PC2);
+    palSetLineMode(PC2, PAL_MODE_OUTPUT_PUSHPULL);
+    palSetLine(PB5);
+    palSetLineMode(PB5, PAL_MODE_OUTPUT_OPENDRAIN);
+    palSetLineMode(PB6, PAL_MODE_INPUT_PULLUP);
+    palClearLine(PC1);
+    palSetLineMode(PC1, PAL_MODE_OUTPUT_OPENDRAIN);
+    palClearLine(PC13);
+    palClearLine(PC14);
+    palClearLine(PC15);
+    palSetLineMode(PC13, PAL_MODE_OUTPUT_PUSHPULL);
+    palSetLineMode(PC14, PAL_MODE_OUTPUT_PUSHPULL);
+    palSetLineMode(PC15, PAL_MODE_OUTPUT_PUSHPULL);
+    keyboard_pre_init_user();
+}
+
+void eeconfig_init_kb(void) {
+    eeconfig_update_kb(0x47600101UL);
+    eeconfig_init_user();
+}
+
+void keyboard_post_init_kb(void) {
+    saved_config = eeconfig_read_kb();
+    uint8_t mode = (saved_config >> 8) & 0xFF;
+    uint8_t profile = saved_config & 0xFF;
+    if ((saved_config >> 16) == 0x4760 && mode >= WB_KBD_MODE_BLE && mode <= WB_KBD_MODE_2G4 && profile >= 1 && profile <= 3) {
+        preferred_mode = mode;
+        preferred_profile = profile;
+    }
+    wb_kbd_init(&wireless, &wireless_config);
+    wb_kbd_restore(&wireless, preferred_mode, preferred_profile);
+    wdgStart(&WDGD1, &watchdog_config);
+    keyboard_post_init_user();
+}
+
+bool led_update_kb(led_t state) {
+    if (!led_update_user(state)) {
+        return false;
+    }
+    palWriteLine(PB5, state.caps_lock && !sleeping && !usb_suspended ? PAL_LOW : PAL_HIGH);
+    return true;
+}
+
+bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
+    if (keycode == WB_UNPAIR_ALL) {
+        clear_held = record->event.pressed;
+        clear_pressed_at = timer_read32();
+        wb_kbd_activity(&wireless);
+        return false;
+    }
+    if (record->event.pressed) {
+        if (keycode == WB_KC_BLE || keycode == WB_KC_2G4) {
+            preferred_mode = keycode == WB_KC_BLE ? WB_KBD_MODE_BLE : WB_KBD_MODE_2G4;
+            config_changed_at = timer_read32();
+        }
+        if (keycode >= WB_PROFILE_1 && keycode <= WB_PROFILE_3) {
+            preferred_profile = keycode - WB_PROFILE_1 + 1;
+            preferred_mode = WB_KBD_MODE_BLE;
+            wb_kbd_mode_set(&wireless, WB_KBD_MODE_BLE);
+            config_changed_at = timer_read32();
+        }
+    }
+    if (!wb_kbd_process_record(&wireless, keycode, record)) {
+        return false;
+    }
+    if (keycode >= WB_MODE_NEXT && keycode <= WB_UNPAIR_ALL) {
+        return false;
+    }
+    return process_record_user(keycode, record);
+}
+
+void housekeeping_task_kb(void) {
+    gh60_watchdog_feed();
+    wb_kbd_task(&wireless);
+    if (sleeping) {
+        if (kbcu_suspend_keys_down() || kbcu_suspend_take_edges()) {
+            wb_kbd_wake(&wireless);
+        } else {
+            sk32_lowpower_stop_enter();
+            sk32_lowpower_stop_restore();
+        }
+        housekeeping_task_user();
+        return;
+    }
+    if (clear_held && timer_elapsed32(clear_pressed_at) >= 5000) {
+        clear_held = false;
+        clear_requested = true;
+        wb_kbd_mode_set(&wireless, preferred_mode);
+    }
+    if (clear_requested && wb_kbd_ready(&wireless)) {
+        clear_requested = false;
+        wb_kbd_unpair_all(&wireless);
+    }
+    wb_kbd_snapshot_t state;
+    wb_kbd_snapshot(&wireless, &state);
+    if (critical_samples >= 3 && wb_kbd_sleep_now(&wireless)) {
+        housekeeping_task_user();
+        return;
+    }
+    uint32_t config = 0x47600000UL | ((uint32_t)preferred_mode << 8) | preferred_profile;
+    if (config != saved_config && timer_elapsed32(config_changed_at) >= 2000) {
+        eeconfig_update_kb(config);
+        saved_config = config;
+    }
+    if (state.mode != WB_KBD_MODE_USB && wb_comm_lost && state.power == WB_KBD_POWER_ACTIVE) {
+        if (recovering && timer_elapsed32(last_recovery) >= 30000) {
+            wb_kbd_restart_module(&wireless);
+            last_recovery = timer_read32();
+        } else if (!recovering) {
+            recovering = true;
+            last_recovery = timer_read32();
+        }
+    } else {
+        recovering = false;
+    }
+    bool flash = (timer_read32() / 250) & 1;
+    bool radio = state.mode != WB_KBD_MODE_USB && (state.linked || flash);
+    palWriteLine(PC13, state.charging || (state.batt_low && flash));
+    palWriteLine(PC14, state.mode == WB_KBD_MODE_USB || (state.mode == WB_KBD_MODE_2G4 && radio));
+    palWriteLine(PC15, state.mode == WB_KBD_MODE_BLE && radio);
+#if defined(OS_DETECTION_ENABLE)
+    os_variant_t os = detected_host_os();
+    bool apple = !wb_host_is_wireless() && (os == OS_MACOS || os == OS_IOS);
+    keymap_config.swap_lalt_lgui = apple;
+    keymap_config.swap_ralt_rgui = apple;
+#endif
+    housekeeping_task_user();
+}

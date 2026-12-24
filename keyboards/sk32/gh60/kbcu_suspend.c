@@ -50,8 +50,10 @@ static uint16_t kbcu_wake_settle    = 0U;    /* 剩余清醒轮数 */
 
 void suspend_power_down_kb(void) {
     uint32_t edges = 0U;
+    gh60_watchdog_feed();
 
     if (!kbcu_suspended) {
+        gh60_usb_suspend(true);
         kbcu_suspend_enter();
         kbcu_suspended = true;
     }
@@ -109,6 +111,7 @@ void suspend_wakeup_init_kb(void) {
         kbcu_suspended = false;
     }
 
+    gh60_usb_suspend(false);
     suspend_wakeup_init_user();
 }
 

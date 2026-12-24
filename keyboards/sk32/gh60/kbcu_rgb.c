@@ -91,6 +91,7 @@ static void kbcu_rgb_set_color_all(uint8_t r, uint8_t g, uint8_t b) {
 }
 
 static void kbcu_rgb_flush(void) {
+    gh60_boost_enable();
     for (int i = 0; i < RGB_MATRIX_LED_COUNT; i++) {
         uint8_t word = led_word_index[i];
         if (word >= KBCU_LED_FRAME_WORDS) {

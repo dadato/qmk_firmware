@@ -17,6 +17,11 @@
 #pragma once
 
 #include <stdint.h>
+#include <stdbool.h>
+
+void gh60_boost_enable(void);
+void gh60_usb_suspend(bool suspended);
+void gh60_watchdog_feed(void);
 
 /* =========================================================================
  * SK32 GH60 硬件连接（数据来源：立创EDA 专业版工程
