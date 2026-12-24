@@ -1,11 +1,13 @@
 /*
-    3Think SK32F077x8 (64 KB) memory setup with a 16 KB "sk32duino" bootloader.
+    3Think SK32F077x8 (64 KB) memory setup with an 11 KB IAP bootloader.
 
-    The bootloader occupies flash0 at 0x08000000 .. 0x08003FFF.  The QMK
-    application is linked to start at 0x08004000.  This 64 KB-capacity image
+    The bootloader (sk_-boot_-tool) occupies 0x08000000 .. 0x08002BFF: 10 KB of
+    code plus the 512-byte status page at 0x08002A00, which shares the 2 KB
+    erase page 0x08002800 .. 0x08002FFF with the first application block.  The
+    QMK application is linked to start at 0x08002C00.  This 64 KB-capacity image
     may also run on a 128 KB SK32F077: it simply uses only the low 64 KB.
 
-    The application area is capped at 46 KB (0x08004000 .. 0x0800F7FF) so the
+    The application area is capped at 51 KB (0x08002C00 .. 0x0800F7FF) so the
     2 KB EEPROM wear-leveling tail page at 0x0800F800 .. 0x0800FFFF (the last
     2 KB page of the 64 KB device) is left untouched by the application.
 
@@ -24,7 +26,7 @@
 
 MEMORY
 {
-    flash0 (rx) : org = 0x08004000, len = 46k
+    flash0 (rx) : org = 0x08002C00, len = 51k
     flash1 (rx) : org = 0x00000000, len = 0
     flash2 (rx) : org = 0x00000000, len = 0
     flash3 (rx) : org = 0x00000000, len = 0
