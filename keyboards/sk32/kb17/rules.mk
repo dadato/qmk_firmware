@@ -34,12 +34,3 @@ RGBLIGHT_ENABLE = no
 RGB_MATRIX_ENABLE = yes
 RGB_MATRIX_DRIVER = ws2812
 WS2812_DRIVER = sled
-
-VIA_ENABLE = yes
-LTO_ENABLE = yes
-EXTRALDFLAGS += -flto=1
-WB_CLIENT_DIR = lib/qmk_wireless/bridge_fw_client
-SRC += $(WB_CLIENT_DIR)/wb_proto.c $(WB_CLIENT_DIR)/wb_session.c \
-       $(WB_CLIENT_DIR)/wb_uart.c $(WB_CLIENT_DIR)/wb_host.c $(WB_CLIENT_DIR)/wb_keycodes.c
-EXTRAINCDIRS += $(WB_CLIENT_DIR)
-OPT_DEFS += -DHAL_USE_SERIAL=TRUE -DWB_WIRELESS_ENABLE -DWB_TX_QUEUE_SIZE=8

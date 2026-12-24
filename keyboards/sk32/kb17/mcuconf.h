@@ -20,6 +20,3 @@
  * GENERIC_SK32_F077 board mcuconf.h provides the full clock/peripheral
  * configuration for the port (SLED, DMA, USB, ...). */
 #include_next <mcuconf.h>
-
-#undef SK32_SERIAL_USE_USART1
-#define SK32_SERIAL_USE_USART1 TRUE

@@ -18,45 +18,6 @@
 
 #include "hal.h"
 #include "hal_low_power_lld.h"
-#include "wb.h"
-#include "wb_keycodes.h"
-
-const wb_board_config_t wb_board_config = {
-    .tx_line = PAL_LINE(GPIOA, 9),
-    .rx_line = PAL_LINE(GPIOA, 10),
-    .mode_line = PAL_NOLINE,
-    .pair_line = PAL_NOLINE,
-    .nreset_line = PAL_NOLINE,
-    .uart_pal_mode = PAL_MODE_ALTERNATE(10) | PAL_SK32_OSPEED_MID,
-    .baud = 921600u,
-    .max_ble_profile = 3u,
-};
-
-static bool wb_board_usb_present(void) {
-    return USBD1.state == USB_ACTIVE || USBD1.state == USB_SUSPENDED;
-}
-
-const wb_board_ops_t wb_board_ops = {
-    .usb_present = wb_board_usb_present,
-};
-
-void keyboard_post_init_kb(void) {
-    keyboard_post_init_user();
-}
-
-void housekeeping_task_kb(void) {
-    /* QMK 在键盘初始化钩子之后安装 USB 驱动，此处再初始化无线。 */
-    wb_init();
-    wb_task();
-}
-
-bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
-    return wb_process_record(keycode, record) && process_record_user(keycode, record);
-}
-
-bool led_update_kb(led_t led_state) {
-    return led_update_user(led_state);
-}
 
 /* Real CPU low power while the USB bus is suspended.
  * suspend_power_down_kb() is invoked on every iteration of the suspend loop
