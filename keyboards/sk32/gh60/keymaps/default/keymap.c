@@ -44,3 +44,20 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         _______, _______, _______, _______, _______, _______, _______, _______
     ),
 };
+
+#if defined(OS_DETECTION_ENABLE)
+/* 主机 OS 自动识别：OS_DETECTION 在 USB 枚举阶段探测主机类型，识别到
+ * macOS / iOS 时把 Alt 与 GUI 对调，使物理键位变成 Apple 键盘的顺序
+ * （左起 Control / Option / Command）。Windows、Linux 保持原样。
+ *
+ * 只改 RAM 里的 keymap_config，不写 EEPROM：每次开机都按实际接入的主机
+ * 重新判定，避免把上次的结果固化下来，也不与 BOOTMAGIC 的设置互相覆盖。 */
+bool process_detected_host_os_user(os_variant_t os) {
+    bool is_apple = (os == OS_MACOS) || (os == OS_IOS);
+
+    keymap_config.swap_lalt_lgui = is_apple;
+    keymap_config.swap_ralt_rgui = is_apple;
+
+    return true;
+}
+#endif

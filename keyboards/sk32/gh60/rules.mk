@@ -15,6 +15,11 @@ MOUSEKEY_ENABLE = yes     # 鼠标键
 EXTRAKEY_ENABLE = yes     # 系统/多媒体键
 NKRO_ENABLE = yes         # USB N 键无冲
 
+# 主机 OS 自动识别（USB 枚举阶段的 wLength 探测），macOS/iOS 上自动交换
+# Alt 与 GUI，使物理键位符合 Apple 的 Control/Option/Command 顺序。
+# 处理逻辑见 keymaps/default/keymap.c 的 process_detected_host_os_user()。
+OS_DETECTION_ENABLE = yes
+
 # 按键扫描 + LED 矩阵全部由 SK32F077 KBCU 外设完成，
 # 矩阵实现放在 kbcu_matrix.c（CUSTOM_MATRIX = lite）。
 CUSTOM_MATRIX = lite
