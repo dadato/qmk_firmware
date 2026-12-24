@@ -31,8 +31,20 @@
 #include "rgb_matrix.h"
 #include "kbcu_gh60.h"
 
+/* 全 0 的灯位字会让所在列常亮，用一个 1/255 的红色占位表示熄灭 */
+#define KBCU_LED_OFF_WORD 0x00000001u
+
 static uint8_t led_color[RGB_MATRIX_LED_COUNT][3];
 static uint8_t led_word_index[RGB_MATRIX_LED_COUNT];
+
+/*
+ * 矩阵列 -> KBCU 列号（COL 编号）。
+ * 硬件 COL6/COL8 没有引出灯珠，但缓冲里必须占位，因此第 7 列起
+ * COL 编号与矩阵列号不再相等。
+ */
+static const uint8_t kbcu_led_col_index[MATRIX_COLS] = {
+    0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, 13, 14, 15, 16,
+};
 
 static void kbcu_rgb_init(void) {
     memset(led_color, 0, sizeof(led_color));
@@ -44,18 +56,22 @@ static void kbcu_rgb_init(void) {
             if (index >= RGB_MATRIX_LED_COUNT) {
                 continue;
             }
-            for (uint8_t kbcu_col = 0; kbcu_col < KBCU_COL_COUNT; kbcu_col++) {
-                if (kbcu_col_to_matrix[kbcu_col] == col) {
-                    led_word_index[index] = kbcu_col * KBCU_LED_ROWS + row;
-                    break;
-                }
-            }
+            /*
+             * DMA 比列扫描超前一个 burst：COLn 实际取的是 buf[n-1]
+             * （实测 buf[6]->COL7、buf[8]->COL9、buf[15]->COL16、
+             *   buf[16] 回绕到 COL0），所以写帧时要前移一组。
+             */
+            uint8_t kbcu_col = (kbcu_led_col_index[col] + KBCU_COL_COUNT - 1) % KBCU_COL_COUNT;
+            led_word_index[index] = kbcu_col * KBCU_LED_ROWS + row;
         }
     }
 
-    /* 所有灯位先写 mask 字节（亮度屏蔽，0 为最亮），其余字节由 flush 更新 */
+    /*
+     * 初始化帧缓冲：不能用全 0，全 0 的字会让该列 LED 常亮（白光）。
+     * 用 1/255 的红色占位，肉眼不可见又能保持该列扫描正常。
+     */
     for (uint8_t i = 0; i < KBCU_LED_FRAME_WORDS; i++) {
-        kbcu_led_frame[i] = (uint32_t)KBCU_LED_MASK << 24;
+        kbcu_led_frame[i] = KBCU_LED_OFF_WORD;
     }
 }
 
@@ -80,8 +96,13 @@ static void kbcu_rgb_flush(void) {
         if (word >= KBCU_LED_FRAME_WORDS) {
             continue;
         }
-        kbcu_led_frame[word] = (uint32_t)led_color[i][0] | ((uint32_t)led_color[i][1] << 8) |
-                               ((uint32_t)led_color[i][2] << 16) | ((uint32_t)KBCU_LED_MASK << 24);
+        uint32_t r = led_color[i][0], g = led_color[i][1], b = led_color[i][2];
+        if ((r | g | b) == 0) {
+            /* 全黑同样会让整列常亮，改用极暗值代替 */
+            kbcu_led_frame[word] = KBCU_LED_OFF_WORD;
+            continue;
+        }
+        kbcu_led_frame[word] = r | (g << 8) | (b << 16) | ((uint32_t)KBCU_LED_MASK << 24);
     }
 }
 
