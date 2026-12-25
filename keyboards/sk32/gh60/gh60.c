@@ -33,6 +33,20 @@ static bool recovering;
 static bool clear_held;
 static bool clear_requested;
 static uint32_t clear_pressed_at;
+enum {
+    LED_KEY_OFF = 0,
+    LED_KEY_CHARGING,
+    LED_KEY_LOW_BATT,
+    LED_KEY_BLE_PAIRING,
+    LED_KEY_BLE_LINKED,
+    LED_KEY_BLE_DISCONN,
+    LED_KEY_2G4_PAIRING,
+    LED_KEY_2G4_LINKED,
+    LED_KEY_2G4_DISCONN,
+    LED_KEY_USB,
+};
+static uint8_t status_led_key = 0xFF;
+static uint32_t status_led_key_at;
 
 static const WDGConfig watchdog_config = {
     .pr = SK32_IWDG_PR_DIV256,
@@ -49,16 +63,26 @@ void gh60_boost_enable(void) {
     palSetLine(PF0);
 }
 
+/* 临时测试开关：睡眠/挂起期间保持 RF_EN 为高，使 +3.3V（含 SK32 VDDIO）
+ * 不掉电，用于排查睡眠红灯微亮是否与 VDDIO 断电有关。 */
+#define GH60_SLEEP_KEEP_3V3 TRUE
+
 static void module_power(bool on) {
     palWriteLine(PC2, on ? PAL_HIGH : PAL_LOW);
 }
 
 static void sleep_enter(void) {
     sleeping = true;
+    status_led_key = 0xFF;
     palSetLine(PB5);
     palClearLine(PC13);
     palClearLine(PC14);
     palClearLine(PC15);
+#if GH60_SLEEP_KEEP_3V3
+    /* wb_kbd 的 enter_sleep() 在调用 mcu_sleep 之前已经 module_off() 把
+     * PC2 拉低，这里重新拉高，让 +3.3V / VDDIO 在深睡期间保持供电。 */
+    module_power(true);
+#endif
     kbcu_suspend_enter();
 }
 
@@ -78,8 +102,16 @@ void gh60_usb_suspend(bool suspended) {
         palClearLine(PC13);
         palClearLine(PC14);
         palClearLine(PC15);
+#if GH60_SLEEP_KEEP_3V3
+        /* USB 挂起期间同样保持 RF_EN 为高，让 +3.3V / VDDIO 不掉电 */
+        module_power(true);
+#endif
     } else {
         gh60_boost_enable();
+#if GH60_SLEEP_KEEP_3V3
+        /* 恢复 USB 模式：无线模块仍应断电，恢复进入挂起前的 PC2 低电平 */
+        module_power(false);
+#endif
         led_update_kb(host_keyboard_led_state());
     }
 }
@@ -122,6 +154,74 @@ static bool battery_sample(uint16_t *mv, uint8_t *pct, bool *charging) {
         critical_samples = 0;
     }
     return true;
+}
+
+static void status_led_update(const wb_kbd_snapshot_t *state) {
+    if (sleeping || usb_suspended) {
+        status_led_key = 0xFF;
+        palWriteLine(PC13, false);
+        palWriteLine(PC14, false);
+        palWriteLine(PC15, false);
+        return;
+    }
+    uint8_t key;
+    if (state->charging) {
+        key = LED_KEY_CHARGING;
+    } else if (state->batt_low) {
+        key = LED_KEY_LOW_BATT;
+    } else if (state->mode == WB_KBD_MODE_BLE) {
+        key = state->wl == WB_KBD_WL_BLE_PAIRING ? LED_KEY_BLE_PAIRING :
+              state->linked ? LED_KEY_BLE_LINKED : LED_KEY_BLE_DISCONN;
+    } else if (state->mode == WB_KBD_MODE_2G4) {
+        key = state->wl == WB_KBD_WL_2G4_PAIRING ? LED_KEY_2G4_PAIRING :
+              state->linked ? LED_KEY_2G4_LINKED : LED_KEY_2G4_DISCONN;
+    } else {
+        key = LED_KEY_USB;
+    }
+    uint32_t now = timer_read32();
+    if (key != status_led_key) {
+        status_led_key = key;
+        status_led_key_at = now;
+    }
+    bool steady = timer_elapsed32(status_led_key_at) < 15000;
+    bool fast = (now / 125) & 1;
+    bool slow = (now / 500) & 1;
+    bool red = false, green = false, blue = false;
+    switch (key) {
+        case LED_KEY_CHARGING:
+            red = steady;
+            break;
+        case LED_KEY_LOW_BATT:
+            red = slow;
+            break;
+        case LED_KEY_BLE_PAIRING:
+            blue = fast;
+            break;
+        case LED_KEY_BLE_LINKED:
+            blue = steady;
+            break;
+        case LED_KEY_BLE_DISCONN:
+            blue = slow;
+            break;
+        case LED_KEY_2G4_PAIRING:
+            green = fast;
+            break;
+        case LED_KEY_2G4_LINKED:
+            green = steady;
+            break;
+        case LED_KEY_2G4_DISCONN:
+            green = slow;
+            break;
+        case LED_KEY_USB:
+            red = steady;
+            green = steady;
+            break;
+        default:
+            break;
+    }
+    palWriteLine(PC13, red);
+    palWriteLine(PC14, green);
+    palWriteLine(PC15, blue);
 }
 
 static uint32_t idle_elapsed(void) {
@@ -267,11 +367,7 @@ void housekeeping_task_kb(void) {
     } else {
         recovering = false;
     }
-    bool flash = (timer_read32() / 250) & 1;
-    bool radio = state.mode != WB_KBD_MODE_USB && (state.linked || flash);
-    palWriteLine(PC13, state.charging || (state.batt_low && flash));
-    palWriteLine(PC14, state.mode == WB_KBD_MODE_USB || (state.mode == WB_KBD_MODE_2G4 && radio));
-    palWriteLine(PC15, state.mode == WB_KBD_MODE_BLE && radio);
+    status_led_update(&state);
 #if defined(OS_DETECTION_ENABLE)
     os_variant_t os = detected_host_os();
     bool apple = !wb_host_is_wireless() && (os == OS_MACOS || os == OS_IOS);

@@ -119,6 +119,18 @@ static void set_drive_level(GPIO_TypeDef *port, uint8_t pad, uint32_t level) {
     *dcr                     = (*dcr & ~(0xFU << shift)) | ((level & 0xFU) << shift);
 }
 
+/* 复用输出 → 普通推挽输出：先清 ODR、清 AFR，再切 MODER。
+ * palSetPadMode() 对非复用模式是"先切 MODER 再写 AFR"，引脚切到 GPIO 瞬间
+ * 仍带着旧复用号，会被残留的外设输出带出毛刺，所以这里自己按先 AFR 后
+ * MODER 的顺序处理。 */
+static void pin_to_output_low(GPIO_TypeDef *port, uint8_t pad) {
+    uint32_t shift = (uint32_t)(pad & 7U) * 4U;
+
+    palClearPad(port, pad);
+    port->AFR[pad >> 3U] &= ~(0xFU << shift);
+    palSetPadMode(port, pad, PAL_MODE_OUTPUT_PUSHPULL);
+}
+
 static const KBCUConfig kbcu_config = {
     .columns_num             = KBCU_COLUMNS_NUM,
     .columns_cycle_value     = KBCU_COLUMNS_CYCLE_VALUE,
@@ -150,10 +162,10 @@ static void kbcu_drive_config(void) {
         set_drive_level(kbcu_col_pins[i].port, kbcu_col_pins[i].pad, KBCU_DRIVE_LEVEL_MAX);
     }
     for (size_t i = 0; i < sizeof(kbcu_led_pins) / sizeof(kbcu_led_pins[0]); i++) {
-        if ((i % 3U) == 0U) {
-            continue; /* ROWn_R，按需求保持默认驱动能力 */
-        }
-        set_drive_level(kbcu_led_pins[i].port, kbcu_led_pins[i].pad, KBCU_DRIVE_LEVEL_MAX);
+        /* ROWn_R 运行期保持默认等级 0，这里显式写回，避免挂起期间临时提级后
+         * 唤醒没有恢复。 */
+        set_drive_level(kbcu_led_pins[i].port, kbcu_led_pins[i].pad,
+                        ((i % 3U) == 0U) ? 0U : KBCU_DRIVE_LEVEL_MAX);
     }
 }
 
@@ -226,14 +238,20 @@ void kbcu_suspend_enter(void) {
     /* 全部 35 个 KBCU 引脚改回普通 IO：
      *   LED 行（ROWx_R/G/B）输出低 —— 灯珠阳极无电压，彻底不亮；
      *   COL 列输出低 —— 所有列同时“选中”，任意按键都能把对应行拉低；
-     *   KEY 行带上拉输入 —— 未按键时读高，按下被列线拉低。 */
+     *   KEY 行带上拉输入 —— 未按键时读高，按下被列线拉低。
+     *
+     * 行线/列线统一用最强驱动等级把电平钳在 0V（关闭上下拉）：ROWn_R 运行期
+     * 只有驱动等级 0（灌电流能力最弱），而红灯导通压降最低（约 1.8V，绿蓝
+     * 约 2.8~3.2V），阳极线上任何漏电/残压都只会让红灯微亮。挂起期间这两
+     * 组引脚不再跑 PWM，把 DCR 提到 7 没有副作用；唤醒后 kbcu_drive_config()
+     * 会把 ROWn_R 写回等级 0。ODR/AFR/MODER 的切换顺序见 pin_to_output_low()。 */
     for (size_t i = 0; i < sizeof(kbcu_led_pins) / sizeof(kbcu_led_pins[0]); i++) {
-        palSetPadMode(kbcu_led_pins[i].port, kbcu_led_pins[i].pad, PAL_MODE_OUTPUT_PUSHPULL);
-        palClearPad(kbcu_led_pins[i].port, kbcu_led_pins[i].pad);
+        pin_to_output_low(kbcu_led_pins[i].port, kbcu_led_pins[i].pad);
+        set_drive_level(kbcu_led_pins[i].port, kbcu_led_pins[i].pad, KBCU_DRIVE_LEVEL_MAX);
     }
     for (size_t i = 0; i < sizeof(kbcu_col_pins) / sizeof(kbcu_col_pins[0]); i++) {
-        palSetPadMode(kbcu_col_pins[i].port, kbcu_col_pins[i].pad, PAL_MODE_OUTPUT_PUSHPULL);
-        palClearPad(kbcu_col_pins[i].port, kbcu_col_pins[i].pad);
+        pin_to_output_low(kbcu_col_pins[i].port, kbcu_col_pins[i].pad);
+        set_drive_level(kbcu_col_pins[i].port, kbcu_col_pins[i].pad, KBCU_DRIVE_LEVEL_MAX);
     }
 
     /* KEY 行改成带上拉的普通输入，并把每条线路由到自己的端口
