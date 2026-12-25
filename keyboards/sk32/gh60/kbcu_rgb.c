@@ -31,8 +31,9 @@
 #include "rgb_matrix.h"
 #include "kbcu_gh60.h"
 
-/* 全 0 的灯位字会让所在列常亮，用一个 1/255 的红色占位表示熄灭 */
-#define KBCU_LED_OFF_WORD 0x00000001u
+/* 灯位字全 0 表示 R/G/B 占空比全 0，LED 完全熄灭；不能写成 1/255 红色，
+ * 否则 RGB 关闭/超时熄灭后所有灯位都会微亮红灯。 */
+#define KBCU_LED_OFF_WORD 0x00000000u
 
 static uint8_t led_color[RGB_MATRIX_LED_COUNT][3];
 static uint8_t led_word_index[RGB_MATRIX_LED_COUNT];
@@ -66,10 +67,7 @@ static void kbcu_rgb_init(void) {
         }
     }
 
-    /*
-     * 初始化帧缓冲：不能用全 0，全 0 的字会让该列 LED 常亮（白光）。
-     * 用 1/255 的红色占位，肉眼不可见又能保持该列扫描正常。
-     */
+    /* 初始化帧缓冲：全 0 即所有灯位占空比 0，完全熄灭 */
     for (uint8_t i = 0; i < KBCU_LED_FRAME_WORDS; i++) {
         kbcu_led_frame[i] = KBCU_LED_OFF_WORD;
     }
@@ -98,11 +96,6 @@ static void kbcu_rgb_flush(void) {
             continue;
         }
         uint32_t r = led_color[i][0], g = led_color[i][1], b = led_color[i][2];
-        if ((r | g | b) == 0) {
-            /* 全黑同样会让整列常亮，改用极暗值代替 */
-            kbcu_led_frame[word] = KBCU_LED_OFF_WORD;
-            continue;
-        }
         kbcu_led_frame[word] = r | (g << 8) | (b << 16) | ((uint32_t)KBCU_LED_MASK << 24);
     }
 }

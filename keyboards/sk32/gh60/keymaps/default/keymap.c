@@ -23,6 +23,10 @@ enum layer_names {
     _FN,   /* 图层 1：按住底行右 Ctrl 左侧的 MO(1) 进入 */
 };
 
+enum custom_keycodes {
+    MAC_TOGGLE = QK_USER_0, /* 无线模式手动切换 Mac/Win 键位 */
+};
+
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
     [_BASE] = LAYOUT_60_ansi(
         KC_ESC,  KC_1,    KC_2,    KC_3,    KC_4,    KC_5,    KC_6,    KC_7,    KC_8,    KC_9,    KC_0,    KC_MINS, KC_EQL,  KC_BSPC,
@@ -32,12 +36,12 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         KC_LCTL, KC_LGUI, KC_LALT, KC_SPC,  KC_RALT, KC_RGUI, MO(_FN), KC_RCTL
     ),
 
-    /* FN: F1..F12, three BLE slots, receiver/USB, pairing, navigation and RGB. */
+    /* FN: 无线模式/槽位、配对、媒体键、导航、Mac 切换与维护键；USB 有线时自动屏蔽模式切换 */
     [_FN] = LAYOUT_60_ansi(
         WB_UNPAIR_ALL, KC_F1, KC_F2, KC_F3, KC_F4, KC_F5, KC_F6, KC_F7, KC_F8, KC_F9, KC_F10, KC_F11, KC_F12, QK_BOOT,
-        _______, WB_PROFILE_1, WB_PROFILE_2, WB_PROFILE_3, WB_KC_2G4, WB_KC_USB, _______, _______, _______, _______, WB_PAIR, RM_VALD, RM_VALU, RM_TOGG,
-        _______, _______, _______, _______, _______, _______, _______, _______, KC_HOME, KC_UP, KC_END, _______, KC_ENT,
-        _______, RM_PREV, RM_NEXT, _______, _______, _______, _______, KC_LEFT, KC_DOWN, KC_RGHT, _______, _______,
+        _______, WB_PROFILE_1, WB_PROFILE_2, WB_PROFILE_3, WB_KC_2G4, XXXXXXX, KC_MPRV, KC_MPLY, KC_MNXT, KC_MUTE, WB_PAIR, RM_VALD, RM_VALU, RM_TOGG,
+        _______, NK_TOGG, KC_INS, KC_DEL, KC_PGUP, KC_PGDN, QK_CLEAR_EEPROM, KC_PSCR, KC_HOME, KC_UP, KC_END, WB_KC_BLE, KC_ENT,
+        _______, RM_PREV, RM_NEXT, MAC_TOGGLE, WB_HOST_PREV, WB_HOST_NEXT, WB_UNPAIR, KC_LEFT, KC_DOWN, KC_RGHT, WB_RESET, _______,
         _______, _______, _______, _______, _______, _______, _______, _______
     ),
 };

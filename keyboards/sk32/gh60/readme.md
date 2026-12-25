@@ -189,7 +189,7 @@ NTC_BAT 接 TP4056 TEMP。R31/R32 若同时实装 0Ω，会把 PC1 经零欧姆�
   LED2 阳极接 **V_POWER**，须验证 VDDIO 断电时经 LED/PB5 的灌电路径。
 - LED1 为**共阴**：**PC13 红**、**PC14 绿**、**PC15 蓝**，高电平点亮。状态可能重叠，
   按以下**优先级从高到低**取唯一命中（由 `status_led_update()` 实现）：
-  1. **无线深睡 / USB suspend**：全灭（最高优先级）；
+  1. **无线深睡 / USB suspend / 无线 IDLE / STANDBY**：全灭（最高优先级）；
   2. **充电中**：红常亮，15s 后熄灭；
   3. **低电（未充电）**：红慢闪 1Hz，持续；
   4. **BLE 配对中**：蓝快闪 4Hz，持续；
@@ -242,8 +242,9 @@ DCR 每次突发传送 5 个行数据，DMA 启动一次后持续循环，扫描
 第 16 组，因此写入下标为 `((COL编号 + 16) % 17) * 5 + 行号`。
 
 `keyboard.json` 目前声明 75 个逻辑 RGB 灯位（5×15），而实际只有 61 个装配灯位；
-空位置只是逻辑占位，不代表多出 14 颗实体灯。驱动的全黑值使用 `0x00000001`
-替代全零，以规避全零灯位字造成整列异常常亮的实测现象。
+空位置只是逻辑占位，不代表多出 14 颗实体灯。灯位字全 0 即占空比全 0、
+LED 完全熄灭；此前“全零导致整列常亮”是写帧下标偏移和 COL6/COL8 占位映射
+错误造成的误判，修复映射后熄灭值直接使用全 0（不能用 1/255 红色占位）。
 
 USB 挂起或无线深睡进入 STOP 前，驱动停止 KBCU/DMA，将 LED 阳极行线拉低、
 列线全部拉低，KEY 行改为上拉输入并使用 EXTI 记录按键活动；恢复时重新配置引脚并
@@ -254,6 +255,19 @@ USB 挂起或无线深睡进入 STOP 前，驱动停止 KBCU/DMA，将 LED 阳�
 - 由 `lib/qmk_wireless` / `bridge_fw_client` / **wb_kbd V2** 管理无线模式、BLE 槽、
   配对及主机报告。模式切换与恢复必须同步 mode/profile/identity，不能沿用掉电前的
   UART 会话假定模块仍在线；切换前后的按键释放与全量状态同步须列入验收。
+- USB 枚举在位（`USB_ACTIVE`/`USB_SUSPENDED`）即有线模式：主控会屏蔽
+  `WB_KC_BLE`/`WB_KC_2G4`/`WB_PROFILE_x`/`WB_MODE_NEXT` 等无线模式切换键，
+  避免给 RF 模块误上电；`WB_PAIR` 仍保留 USB 在位时的配对入口。
+- BLE 设备名固定前缀 `GH60-` + 芯片 UID（`0x1FFFF7AC`）低 24 位十六进制，
+  例如 `GH60-A1B2C3`（最长 12 字节），避免多台同款键盘重名；制造商/产品名仍为
+  `SK32` / `GH60 Trimode`。
+- 深睡唤醒策略带 `WB_KBD_POLICY_REPORT_WAKE_KEY`：休眠后的第一次按键既唤醒
+  也正常上报，不会被吞掉。
+- 无线 Mac 键位：`FN + C` 手动切换 Alt/GUI 交换并写入 user EEPROM；USB 有线模式
+  仍由 `OS_DETECTION` 自动识别，不依赖该手动开关。
+- USB 有线支持 QMK `NKRO_ENABLE`；无线链路经 FR2012A 转发 HID 报告，其 2.4G/BLE
+  报告率与 NKRO 能力由模块固件规格决定，主控端没有额外切换开关，量产验收需按实机
+  逐项确认。
 - 无线空闲按 **idle 60s、standby 5min、深睡 30min**分级处理；输入或 USB 状态变化
   可唤醒。深睡后模块按 **100ms 非阻塞冷启动**重同步，不依赖断电 UART 唤醒。
 - USB 检测只依据协议栈 **USB_ACTIVE / USB_SUSPENDED**，**不是物理 VBUS 检测**。
@@ -275,33 +289,67 @@ USB 挂起或无线深睡进入 STOP 前，驱动停止 KBCU/DMA，将 LED 阳�
 | ------ | ---- |
 | FN + Q / W / E | 选择 BLE1 / BLE2 / BLE3，并自动切换至 BLE 模式 |
 | FN + R | 切换 2.4G 模式 |
-| FN + T | 切换 USB 模式 |
-| FN + P | 发起配对 |
-| FN + Esc 持续按住 5s | 切入最近无线模式，待模块就绪后清除全部 bond（配对记录） |
+| FN + `'` | `WB_KC_BLE`，直接切到 BLE（最近槽位） |
+| FN + V / B | BLE 主机槽上一个 / 下一个（`WB_HOST_PREV/NEXT`） |
+| FN + P | 在当前模式/最近无线通道发起配对 |
+| FN + N | 清除当前无线绑定（`WB_UNPAIR`） |
+| FN + Esc 持续按住 5s | 切入最近无线模式，待模块就绪后清除全部绑定（`WB_UNPAIR_ALL`） |
+| FN + `/` | 软复位无线模块（`WB_RESET`） |
+| FN + C | 无线模式切换 Mac/Win 键位（Alt/GUI 交换，写入 EEPROM） |
+| FN + Y / U / I / O | 上一曲 / 播放暂停 / 下一曲 / 静音 |
+| FN + A | NKRO 开关（`NK_TOGG`） |
+| FN + S / D | Insert / Delete |
+| FN + F / G | PageUp / PageDown |
+| FN + H | 清除 EEPROM（`QK_CLEAR_EEPROM`） |
+| FN + J | PrintScreen |
+| FN + K / L / `;` | Home / Up / End |
+| FN + M / `,` / `.` | Left / Down / Right |
 | FN + 1 / 2 / 3 / 4 / 5 / 6 / 7 / 8 / 9 / 0 / - / = | F1 / F2 / F3 / F4 / F5 / F6 / F7 / F8 / F9 / F10 / F11 / F12 |
 | FN + Backspace | `QK_BOOT`，进入 sk32duino Bootloader |
 | FN + `[` | `RM_VALD`，降低 RGB 亮度 |
 | FN + `]` | `RM_VALU`，提高 RGB 亮度 |
 | FN + `\` | `RM_TOGG`，切换 RGB 灯光开关 |
 | FN + Z / X | 前一个 / 后一个灯效 |
-| FN + J / K / L / M / `,` / `.` | Home / Up / End / Left / Down / Right |
 
-未另行定义的图层 1 按键保持透明。
+未另行定义的图层 1 按键保持透明。插入 USB 并枚举成功后自动进入有线模式，不需要切换键；原 `FN + T` 位置已置空（`KC_NO`）。
+
+### 配对与重配流程
+
+- **BLE 配对/换主机**：插入 USB 可选（USB 在位时 `WB_PAIR` 仍按最近无线模式发起配对）
+  或直接无线使用；按 `FN + Q/W/E` 选槽（或 `FN + '` 进最近 BLE 槽），再按 `FN + P`
+  发起配对，状态灯蓝色快闪 4Hz 表示配对中，配对成功转蓝色常亮 15s；重配前可用
+  `FN + N` 清除当前绑定，或长按 `FN + Esc` 5s 清除全部绑定。
+- **2.4G 接收器配对/重配**：把接收器插入主机 USB，按 `FN + R` 切到 2.4G，按 `FN + P`
+  进入配对，状态灯绿色快闪 4Hz 配对中、绿色常亮 15s 表示已连接；重新对码前先
+  `FN + N` 清除当前绑定，再执行 `FN + P`。
+- **模块无响应**：连续 30s 通信丢失会自动断电重启模块；也可按 `FN + /` 手动软复位模块。
+  状态灯在无线 IDLE/STANDBY/深睡及 USB suspend 时全灭，不再长时间闪烁。
 
 ## 编译
 
 ```sh
+# 带 11KB IAP bootloader 的产线配置，应用从 0x08002C00 链接（应用区 51KB）
 make sk32/gh60:default
+
+# 无 bootloader 的 SWD 调试/直烧配置，应用从 0x08000000 链接
+make sk32/gh60:default MCU_LDSCRIPT=SK32F077x8_noboot
+
+# VIA 动态键位/改键版本（4 层，启用 VIA_ENABLE；配套 VIA keyboard definition 需按
+# VID 0x3A27 / PID 0x60A0 提供）
+make sk32/gh60:via
 ```
 
-此目标启用 LTO，在 51KB 应用分区内保留三模、RGB、NKRO 与扩展键功能。
+此目标启用 LTO，在 51KB 应用分区内保留三模、RGB、NKRO 与扩展键功能。VIA 版本会
+额外引入动态键位与 RAW HID，需确认 Flash/RAM 余量（当前无 boot 版本约 46.4KB）。
 
 进入 Bootloader：按住 Esc 上电（Bootmagic），或按 FN + Backspace。
 
 当前真实 boot/App 布局为 **App 起始 `0x08002C00`、应用区 51KB、Flash 尾部 2KB
 用于 EEPROM**；IAP USB 标识为 **VID `0x2E3C` / PID `0xAF01`**。此布局与旧的
-**16KB boot** 布局不兼容，不能沿用旧偏移或自动刷入旧 boot/镜像。烧录前须核对实际
-boot、链接地址与 EEPROM 边界，保护配对/设置数据；本任务未烧录任何固件。
+**16KB boot** 布局不兼容，不能沿用旧偏移或自动刷入旧 boot/镜像。无 bootloader 的
+调试板当前使用 `SK32F077x8_noboot.ld` 链接到 `0x08000000`（长度 62KB，最后一页
+2KB 留给 EEPROM），此时 `QK_BOOT`/Bootmagic 不能进入 bootloader。烧录前须核对实际
+boot、链接地址与 EEPROM 边界，保护配对/设置数据。
 
 ## 量产与无人值守验证门禁
 
@@ -311,7 +359,9 @@ UART 引脚/速率及装配版本一致后，才可开展整机验收：
 - **掉电与恢复**：电池/USB 断开、棕断、模式/槽变更后 2s 内外掉电、模块断电重试，
   验证 EEPROM、bond、mode/profile/identity 恢复及按键释放；确认无启动循环。
 - **三模/三槽**：USB、2.4G、BLE1/2/3 切换、各槽配对/重连、5s 清全部 bond，
-  验证模块与接收器兼容性；覆盖未配对、断链、充电线和 USB 未枚举/挂起场景。
+  验证模块与接收器兼容性；覆盖未配对、断链、充电线和 USB 未枚举/挂起场景，
+  以及 USB 在位时无线切换键被屏蔽、`WB_PAIR` 仍可配对、首键唤醒上报、无线 Mac
+  手动切换与状态灯在 IDLE/STANDBY 熄灭等新增行为。
 - **Caps 与指示灯**：所有 host 的 Caps LED 反馈、开漏释放、充电/低电和连接闪烁，
   以及深睡/USB suspend 全关；检查 LED2 阳极 V_POWER 的断电灌电。
 - **输入完整性**：61 键逐键、满按、快速组合、FN 功能、模式切换和睡眠唤醒后的释放，
@@ -326,15 +376,19 @@ UART 引脚/速率及装配版本一致后，才可开展整机验收：
 
 ### 本轮软件验证
 
-- `make sk32/gh60:default`（ChibiStudio Arm GCC 11.3.1，LTO）已通过，BIN 为
-  程序负载为 **46344 字节**，最终带 16 字节 DFU 后缀的 BIN 为 **46360 字节**，
-  低于 51KB 应用区上限；向量表位于 **0x08002C00**。
-- ELF 中静态数据及预留主/进程栈使用到 **0x200023F0**，剩余 heap 为 **1040 字节**；
+- 无 boot 测试构建 `make sk32/gh60:default SKIP_GIT=1 MCU_LDSCRIPT=SK32F077x8_noboot -j8`
+  （Arm GCC 13.3.0，LTO）已通过，`sk32_gh60_default.bin` 为 **46716 字节**，
+  向量表位于 **0x08000000**；低于 51KB 应用区上限仍有余量，但未包含 VIA 动态键位。
+- `via` keymap（4 层 + `VIA_ENABLE=yes`）已通过 noboot 编译：`sk32_gh60_via.bin`
+  为 **50508 字节**（含 16 字节固件头拷贝后文件 50524 字节），距离 51KB 应用区
+  上限仅余约 1.7KB；与 VIA app 配套的 keyboard definition（VID `0x3A27` /
+  PID `0x60A0`）需在发布包中提供。
+- ELF 中静态数据及预留主/进程栈历史上使用到 **0x200023F0**，剩余 heap 约 1KB；
   这不是运行期栈高水位证明，量产仍需实测栈余量。
 - 无线库 `make -C lib/qmk_wireless/bridge_fw_client/test test` 已通过：队列 32/8/7、
   UART 部分发送/取消、应用生命周期，以及 USB 无 ACK 接管、硬断电、20ms 断电窗口、
   100ms 上电等待、槽位/身份恢复和失联深睡测试。
-- 主仓库与无线子库的 `git diff --check` 均通过。无线子库包含未提交改动，交付时必须
-  连同主仓库一起保存；仅保存 GH60 目录或原子模块提交号不能复现本轮固件。
+- 主仓库与无线子库的 `git diff --check` 需在发布前重新确认；无线子库若有未提交改动，
+  交付时必须连同主仓库一起保存；仅保存 GH60 目录或原子模块提交号不能复现固件。
 
 当前文档不构成量产合格证明；尚未实机验证、尚未烧录，不能宣称上述门禁已通过。

@@ -1,4 +1,5 @@
 #include "quantum.h"
+#include "rgb_matrix.h"
 #include "hal.h"
 #include "analog.h"
 #include "hal_low_power_lld.h"
@@ -33,6 +34,74 @@ static bool recovering;
 static bool clear_held;
 static bool clear_requested;
 static uint32_t clear_pressed_at;
+static bool rgb_idle_off;
+static bool mac_mode;
+
+/* 无线模式手动 Mac 布局开关，保存在 user EEPROM；有线 USB 仍按 OS_DETECTION 自动识别 */
+#define GH60_EE_MAC_MAGIC 0x474D0000UL
+#define GH60_EE_MAC_ON    0x00000001UL
+
+/* BLE 设备名：GH60-XXXXXX，后缀取芯片 96 位唯一 ID 低 24 位，避免同款多台重名 */
+static char ble_name_buf[13] = "GH60";
+
+static void gh60_update_ble_name(void) {
+    static const char hex[] = "0123456789ABCDEF";
+    const uint8_t    *uid = (const uint8_t *)0x1FFFF7AC;
+
+    ble_name_buf[0] = 'G';
+    ble_name_buf[1] = 'H';
+    ble_name_buf[2] = '6';
+    ble_name_buf[3] = '0';
+    ble_name_buf[4] = '-';
+    for (uint8_t i = 0; i < 3; i++) {
+        ble_name_buf[5 + i * 2] = hex[(uid[i] >> 4) & 0x0F];
+        ble_name_buf[6 + i * 2] = hex[uid[i] & 0x0F];
+    }
+    ble_name_buf[11] = '\0';
+}
+
+static void gh60_load_mac_mode(void) {
+    uint32_t v = eeconfig_read_user();
+    mac_mode   = ((v & 0xFFFF0000UL) == GH60_EE_MAC_MAGIC) && ((v & GH60_EE_MAC_ON) != 0);
+}
+
+static void gh60_save_mac_mode(void) {
+    eeconfig_update_user(GH60_EE_MAC_MAGIC | (mac_mode ? GH60_EE_MAC_ON : 0UL));
+}
+
+void gh60_apply_host_os_layout(void) {
+    bool apple;
+#if defined(OS_DETECTION_ENABLE)
+    if (wb_host_is_wireless()) {
+        apple = mac_mode;
+    } else {
+        os_variant_t os = detected_host_os();
+        apple           = (os == OS_MACOS) || (os == OS_IOS);
+    }
+#else
+    apple = mac_mode;
+#endif
+    keymap_config.swap_lalt_lgui = apple;
+    keymap_config.swap_ralt_rgui = apple;
+}
+
+/* 无线模式空闲 60s 后关灯；USB 有线模式不做定时无动作熄灭，保持常亮 */
+#define GH60_RGB_IDLE_TIMEOUT_MS 60000U
+
+static void rgb_idle_update(void) {
+    bool     usb  = wb_kbd_board_usb_present();
+    bool     idle = last_input_activity_elapsed() >= GH60_RGB_IDLE_TIMEOUT_MS;
+
+    if (!rgb_idle_off) {
+        if (!usb && !sleeping && !usb_suspended && idle) {
+            rgb_idle_off = true;
+            rgb_matrix_set_suspend_state(true);
+        }
+    } else if (usb || !idle) {
+        rgb_idle_off = false;
+        rgb_matrix_set_suspend_state(false);
+    }
+}
 enum {
     LED_KEY_OFF = 0,
     LED_KEY_CHARGING,
@@ -63,10 +132,6 @@ void gh60_boost_enable(void) {
     palSetLine(PF0);
 }
 
-/* 临时测试开关：睡眠/挂起期间保持 RF_EN 为高，使 +3.3V（含 SK32 VDDIO）
- * 不掉电，用于排查睡眠红灯微亮是否与 VDDIO 断电有关。 */
-#define GH60_SLEEP_KEEP_3V3 TRUE
-
 static void module_power(bool on) {
     palWriteLine(PC2, on ? PAL_HIGH : PAL_LOW);
 }
@@ -78,11 +143,6 @@ static void sleep_enter(void) {
     palClearLine(PC13);
     palClearLine(PC14);
     palClearLine(PC15);
-#if GH60_SLEEP_KEEP_3V3
-    /* wb_kbd 的 enter_sleep() 在调用 mcu_sleep 之前已经 module_off() 把
-     * PC2 拉低，这里重新拉高，让 +3.3V / VDDIO 在深睡期间保持供电。 */
-    module_power(true);
-#endif
     kbcu_suspend_enter();
 }
 
@@ -102,16 +162,8 @@ void gh60_usb_suspend(bool suspended) {
         palClearLine(PC13);
         palClearLine(PC14);
         palClearLine(PC15);
-#if GH60_SLEEP_KEEP_3V3
-        /* USB 挂起期间同样保持 RF_EN 为高，让 +3.3V / VDDIO 不掉电 */
-        module_power(true);
-#endif
     } else {
         gh60_boost_enable();
-#if GH60_SLEEP_KEEP_3V3
-        /* 恢复 USB 模式：无线模块仍应断电，恢复进入挂起前的 PC2 低电平 */
-        module_power(false);
-#endif
         led_update_kb(host_keyboard_led_state());
     }
 }
@@ -157,7 +209,7 @@ static bool battery_sample(uint16_t *mv, uint8_t *pct, bool *charging) {
 }
 
 static void status_led_update(const wb_kbd_snapshot_t *state) {
-    if (sleeping || usb_suspended) {
+    if (sleeping || usb_suspended || state->power != WB_KBD_POWER_ACTIVE) {
         status_led_key = 0xFF;
         palWriteLine(PC13, false);
         palWriteLine(PC14, false);
@@ -242,14 +294,21 @@ static const wb_kbd_cfg_t wireless_config = {
     },
     .identity = {
         .ble_manufacturer = "SK32", .ble_product = "GH60 Trimode",
-        .ble_name = "GH60", .max_ble_profiles = 3,
+        .ble_name = ble_name_buf, .max_ble_profiles = 3,
     },
     .battery = {.sample = battery_sample},
-    .policy = {.idle_timeout_ms = 60000, .standby_timeout_ms = 300000, .sleep_timeout_ms = 1800000},
+    .policy = {
+        .flags              = WB_KBD_POLICY_REPORT_WAKE_KEY,
+        .idle_timeout_ms    = 60000,
+        .standby_timeout_ms = 300000,
+        .sleep_timeout_ms   = 1800000,
+    },
     .hooks = {.idle_elapsed_ms = idle_elapsed, .module_power = module_power, .mcu_sleep = sleep_enter, .mcu_wake = sleep_leave},
 };
 
 void keyboard_pre_init_kb(void) {
+    /* 让调试器在 STOP 期间仍能访问 AHB/SWD（若芯片支持 DBG_STOP 写保留） */
+    DBGMCU->CR |= DBGMCU_CR_DBG_STOP;
     palSetLine(PF0);
     palSetLineMode(PF0, PAL_MODE_OUTPUT_PUSHPULL);
     palClearLine(PC2);
@@ -281,9 +340,12 @@ void keyboard_post_init_kb(void) {
         preferred_mode = mode;
         preferred_profile = profile;
     }
+    gh60_update_ble_name();
+    gh60_load_mac_mode();
     wb_kbd_init(&wireless, &wireless_config);
     wb_kbd_restore(&wireless, preferred_mode, preferred_profile);
     wdgStart(&WDGD1, &watchdog_config);
+    gh60_apply_host_os_layout();
     keyboard_post_init_user();
 }
 
@@ -296,10 +358,25 @@ bool led_update_kb(led_t state) {
 }
 
 bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
+    /* QK_USER_0：手动切换无线 Mac 布局（有线模式仍由 OS_DETECTION 判定） */
+    if (keycode == QK_USER_0) {
+        if (record->event.pressed) {
+            mac_mode = !mac_mode;
+            gh60_save_mac_mode();
+            gh60_apply_host_os_layout();
+        }
+        return false;
+    }
     if (keycode == WB_UNPAIR_ALL) {
         clear_held = record->event.pressed;
         clear_pressed_at = timer_read32();
         wb_kbd_activity(&wireless);
+        return false;
+    }
+    /* USB 枚举在位即有线模式：忽略会启动 RF 模块的无线模式/槽位切换键 */
+    if (wb_kbd_board_usb_present() &&
+        (keycode == WB_MODE_NEXT || keycode == WB_KC_BLE || keycode == WB_KC_2G4 ||
+         (keycode >= WB_PROFILE_1 && keycode <= WB_PROFILE_3))) {
         return false;
     }
     if (record->event.pressed) {
@@ -326,6 +403,7 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
 void housekeeping_task_kb(void) {
     gh60_watchdog_feed();
     wb_kbd_task(&wireless);
+    rgb_idle_update();
     if (sleeping) {
         if (kbcu_suspend_keys_down() || kbcu_suspend_take_edges()) {
             wb_kbd_wake(&wireless);
@@ -368,11 +446,6 @@ void housekeeping_task_kb(void) {
         recovering = false;
     }
     status_led_update(&state);
-#if defined(OS_DETECTION_ENABLE)
-    os_variant_t os = detected_host_os();
-    bool apple = !wb_host_is_wireless() && (os == OS_MACOS || os == OS_IOS);
-    keymap_config.swap_lalt_lgui = apple;
-    keymap_config.swap_ralt_rgui = apple;
-#endif
+    gh60_apply_host_os_layout();
     housekeeping_task_user();
 }
