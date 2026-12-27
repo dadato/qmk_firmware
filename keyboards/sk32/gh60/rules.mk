@@ -4,11 +4,25 @@ LTO_ENABLE = yes
 # Avoid Windows lto-wrapper spawning an MSYS make with native path quoting.
 LDFLAGS += -flto=1
 
-# 64 KB image (51 KB application at 0x08002C00, tail 2 KB page reserved for EEPROM).
-MCU_LDSCRIPT = SK32F077x8
+# SK32F077xB: 128 KB Flash / 10 KB SRAM, last 2 KB page 0x0801F800..0x0801FFFF
+# reserved for vendor flash-emulated EEPROM.
+# Boot layout selection (both 11 KB boot types share 0x08000000..0x08002BFF):
+#   SK32_BOOT=iap    11 KB IAP / sk32duino layout, app at 0x08002C00 (115 KB) [default]
+#   SK32_BOOT=dfu16  16 KB sk32duino DFU layout, app at 0x08004000 (110 KB)
+#   SK32_BOOT=noboot no bootloader (SWD direct flash), app at 0x08000000 (126 KB)
+SK32_BOOT ?= iap
+ifeq ($(SK32_BOOT),iap)
+    MCU_LDSCRIPT = SK32F077xB_iap
+else ifeq ($(SK32_BOOT),dfu16)
+    MCU_LDSCRIPT = SK32F077xB
+else ifeq ($(SK32_BOOT),noboot)
+    MCU_LDSCRIPT = SK32F077xB_noboot
+else
+    $(error Unknown SK32_BOOT=$(SK32_BOOT), use iap/dfu16/noboot)
+endif
 
-# 11 KB IAP bootloader at 0x08000000 (sk_-boot_-tool, VID:PID 2E3C:AF01).
-# QK_BOOT 走的是 sk32duino 那套"魔数 0x200001F0 + 复位"握手，IAP BOOT 认同一个槽位。
+# Both sk_-boot_-tool IAP (VID:PID 2E3C:AF01) and historical sk32duino DFU
+# (VID:PID 1EAF:0003) use the same magic handshake at 0x200001F0 + reset.
 BOOTLOADER = sk32duino
 
 # 内部 Flash 模拟 EEPROM（末 2 KB 页，磨损均衡）
@@ -35,13 +49,20 @@ RGB_MATRIX_ENABLE = yes
 SRC += kbcu_matrix.c
 SRC += kbcu_rgb.c
 SRC += kbcu_suspend.c
+SRC += gh60_log.c
+
+# 调试日志（USART2 PD5 / 921600）默认关闭，量产固件不输出；需要时
+# 加 SK32_BOOT 同级参数 GH60_LOG_ENABLE=yes 启用。
+GH60_LOG_ENABLE ?= no
+ifeq ($(strip $(GH60_LOG_ENABLE)), yes)
+    OPT_DEFS += -DGH60_LOG_ENABLE
+endif
 
 ANALOG_DRIVER_REQUIRED = yes
-OPT_DEFS += -DWB_WIRELESS_ENABLE -DWB_TX_QUEUE_SIZE=8
-EXTRAINCDIRS += lib/qmk_wireless/bridge_fw_client
-SRC += lib/qmk_wireless/bridge_fw_client/wb_proto.c \
-       lib/qmk_wireless/bridge_fw_client/wb_session.c \
-       lib/qmk_wireless/bridge_fw_client/wb_uart.c \
-       lib/qmk_wireless/bridge_fw_client/wb_host.c \
-       lib/qmk_wireless/bridge_fw_client/wb_kbd.c \
-       lib/qmk_wireless/bridge_fw_client/wb_kbd_qmk.c
+# 三模无线：QMK-Wireless V2 客户端库（bridge_fw_client）
+# 分层结构见 lib/qmk_wireless/README.md；模组命令集由 WB_MODULE 选择。
+WB_MODULE = fr2012
+OPT_DEFS += -DWB_TX_QUEUE_SIZE=8
+OPT_DEFS += -DWB_WIRELESS_ENABLE
+include lib/qmk_wireless/bridge_fw_client/wb.mk
+SRC += lib/qmk_wireless/bridge_fw_client/src/qmk/wb_kbd_qmk.c

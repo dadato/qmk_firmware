@@ -1,13 +1,14 @@
 /*
-    Temporary SWD-test link script: QMK application at 0x08000000 (no sk32duino
-    bootloader).  Same memory layout as SK32F077x8.ld except flash0 starts at
-    0x08000000 and spans 62 KB (0x08000000..0x0800F7FF), leaving the last 2 KB
-    page for the vendor EEPROM emulation.
+    SWD-test link script for the 128 KB SK32F077xB: QMK application at
+    0x08000000 (no sk32duino bootloader).  Same memory layout as
+    SK32F077xB.ld except flash0 starts at 0x08000000 and spans 126 KB
+    (0x08000000..0x0801F7FF), leaving the last 2 KB page (0x0801F800..
+    0x0801FFFF) for the vendor EEPROM emulation.
 */
 
 MEMORY
 {
-    flash0 (rx) : org = 0x08000000, len = 62k
+    flash0 (rx) : org = 0x08000000, len = 126k
     flash1 (rx) : org = 0x00000000, len = 0
     flash2 (rx) : org = 0x00000000, len = 0
     flash3 (rx) : org = 0x00000000, len = 0
@@ -44,3 +45,4 @@ REGION_ALIAS("BSS_RAM", ram0);
 REGION_ALIAS("HEAP_RAM", ram0);
 
 INCLUDE rules.ld
+

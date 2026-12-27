@@ -7,10 +7,11 @@
 
 | 场景 | 做法 |
 | ---- | ---- |
-| 编译（MSYS2） | `qmk compile -kb sk32/gh60 -km default`，`-e MCU_LDSCRIPT=SK32F077x8_noboot` 走无 bootloader 链接脚本 |
-| 无 bootloader（SWD 直烧） | [ld/SK32F077x8_noboot.ld](ld/SK32F077x8_noboot.ld)，基址 `0x08000000`，上限 62KB |
-| 带 IAP bootloader（量产） | `platforms/chibios/boards/common/ld/SK32F077x8.ld`，应用基址 `0x08002C00`（旧版为 `0x08004000`），尾部 2KB 作 EEPROM |
-| 烧录 | `openocd -f interface/cmsis-dap.cfg -f target/stm32f0x.cfg -c "program <bin> 0x08000000 verify" -c "reset run" -c "exit"` |
+| 编译（MSYS2） | `qmk compile -kb sk32/gh60 -km default`，`-e MCU_LDSCRIPT=SK32F077xB_noboot` 走无 bootloader 链接脚本 |
+| 11KB Boot 布局（默认，量产；IAP 2E3C:AF01 与历史 sk32duino DFU 共用） | [ld/SK32F077xB_iap.ld](ld/SK32F077xB_iap.ld)，128KB 器件，应用基址 `0x08002C00`，上限 115KB，尾部 2KB `0x0801F800` 作 EEPROM；`rules.mk` 默认 `SK32_BOOT=iap` |
+| 16KB Boot 布局（可选） | `SK32_BOOT=dfu16` → `SK32F077xB.ld`，应用基址 `0x08004000`，上限 110KB |
+| 无 bootloader（SWD 直烧） | `SK32_BOOT=noboot` → [ld/SK32F077xB_noboot.ld](ld/SK32F077xB_noboot.ld)，基址 `0x08000000`，上限 126KB |
+| 烧录 | 本机 DAP（VID 0xC251 PID 0xF001，LU_2022_8888）走 HID 后端，必须显式指定，默认 `-f interface/cmsis-dap.cfg` 会误选 CDC 接口 1 并报 `could not claim interface`：<br>`openocd -s C:/ChibiStudio/tools/openocd/scripts -c "adapter driver cmsis-dap" -c "cmsis_dap_backend hid" -c "transport select swd" -f target/stm32f0x.cfg -c "init" -c "halt" -c "program <bin> 0x08000000 verify" -c "reset run" -c "shutdown"` |
 | 读寄存器 | 同一命令行里接 `-c "init" -c "halt" -c "mdw <addr> <n>" -c "resume" -c "shutdown"` |
 
 ### 1.1 本机编译环境（Windows + MSYS2）
@@ -57,9 +58,9 @@ qmk compile -kb sk32/gh60 -km default 2>&1 | tail -40
   list-keyboards / list-keymaps / resolve-alias`，所以包装脚本 **必须在 PATH 里**，
   否则报 `Platform not defined` 或 `No rule to make target 'sk32/gh60:default'`。
 - 以前 `%TEMP%\qmkbin\build_noboot.sh` 曾可用，但 `%TEMP%` 会被清理，脚本丢失后按上面的内容重建即可。
-- 无 bootloader（SWD 直烧）需要在编译参数里覆盖链接脚本为 `SK32F077x8_noboot`；
-  `rules.mk` 默认写死 `MCU_LDSCRIPT = SK32F077x8`，命令行 `-e` 不一定压得过，建议直接临时改
-  `rules.mk` 或向 `make` 传参。
+- 无 bootloader（SWD 直烧）需要在编译参数里覆盖链接脚本为 `SK32F077xB_noboot`；
+  `rules.mk` 里写死了 `MCU_LDSCRIPT`，命令行 `-e` 不一定压得过，建议直接改
+  `rules.mk`（当前本地为 `SK32F077xB_noboot`，带 boot 构建改回 `SK32F077xB`）或向 `make` 传参。
 - 该环境单线程全量编译耗时较长（十几分钟），增量编译只重编改动的文件会快很多；
   编译日志经过 `tail` 缓冲，只有进程结束才会一次性输出。
 
@@ -194,6 +195,21 @@ shutdown
   不会通知主机，因此 [kbcu_suspend.c](kbcu_suspend.c) 直接调用 `usb_lld_wakeup_host()`。
 - 调试期间长时间 halt 会让 USB 掉线并触发 STOP，这不是休眠逻辑的 bug，反而可以作为
   "休眠确实生效"的旁证。
+- **挂起 → 无线回落**：QMK 在 `USB_SUSPENDED` 下会阻塞在 `protocol_pre_task()` 的
+  `while` 循环里（不再扫矩阵、不跑 `housekeeping_task_kb`），因此拔线后无法自动切无线。
+  平台侧新增弱钩子 `suspend_exit_condition()`（`platforms/suspend.h`，`chibios.c` 的
+  循环条件里调用），[gh60.c](gh60.c) 实现为：挂起期间读 **PC1/USB_CHECK**（VBUS 分压，
+  高=供电在位）；VBUS 在位说明主机只是睡眠，清零计数并留在挂起循环保留遥控唤醒；
+  VBUS 消失连续 3 轮（一轮 ≈ `wait_ms(17)` + 一个 STOP 窗口，约 50ms；STOP 期间
+  SysTick 停走，不能用 `timer_read32()` 计时）即置 `s_usb_host_lost`、调用
+  `suspend_wakeup_init()` 恢复 KBCU/矩阵并让主循环退出挂起分支，随后 `wb_kbd_task`
+  检测到 USB 不在位并 `module_start(last_wireless_mode)` 回落无线。
+  `USB_ACTIVE` 下也用 50ms 去抖检测 VBUS 丢失。丢失标志置位后，仅 VBUS 重新变高
+  不能恢复 USB 优先：`gh60_usb_present()` 要求先收到新的 `CONFIGURED` 枚举事件
+  （`notify_usb_device_state_change_kb()` 记录边沿），才清除标志并恢复 USB 优先。
+- **PC1 语义纠正**：PC1 接 `USB_CHECK` 网络（VBUS 检测），不是"电池分压使能"；
+  外部电路自带下拉，固件只按**高阻浮空输入**读取，禁止推挽/开漏输出。
+  `battery_sample()` 已移除原先对 PC1 的开漏拉低，电量采样仍走 PC0 分压。
 
 ## 8. 版本管理
 
@@ -203,3 +219,19 @@ shutdown
   那一侧，再补齐另一侧的入口链接，不要整段覆盖。
 - 推送前先 `git fetch` 比对 `--left-right --count`，避免把重复提交（同内容不同哈希）
   一起推上去。
+
+## 9. USART2 调试日志通道（H2 / PD5）
+
+- 复用：PD5 的 `USART2_TX` 是 **AF11**（与 PA2 同组；PA9 的 `USART1_TX` 是 AF10）。
+  `mcuconf.h` 里 `SK32_SERIAL_USE_USART2 TRUE` 使能 `SD2`，速率 **921600 8N1**、只发不收。
+- 实现见 [gh60_log.c](gh60_log.c)：自写精简格式化（`%s %c %u %d %x %X` 与 `%02X` 补零），
+  按 16 字节分块 `sdWriteTimeout(..., 2ms)`，队列满即丢弃，不阻塞主循环；每行带
+  `[<timer_read32()>]` 时间戳。`gh60_log_flush()` 最多等约 4 ms 把最后一个字节移出，
+  只在进 STOP / USB 挂起前调用。
+- 埋点：启动横幅、无线功能键意图、模式/槽位/链路/电量/充电、模块失联与重启、休眠与
+  唤醒、USB 插入/拔出/挂起/恢复、unpair-all 三段流程。普通字符键不记录。
+- 接法：H2 的 PD5 接 USB 串口模块 RX（3.3V 电平，需共地），921600 8N1 打开即可。
+- 本机工具链坑：msys64 ucrt64 的 **arm-none-eabi-binutils 2.47.20260726** 有 `INCLUDE`
+  回归，ChibiOS 的 `rules.ld` 嵌套包含会报 `appears multiple times` 链接失败；已用
+  `pacman -U` 降级到 2.46.1 解决（`ld.exe`/`ld.bfd.exe` 备份在 `%TEMP%`）。升级工具链前
+  先跑一次 `make sk32/gh60:default` 验证。

@@ -62,6 +62,8 @@
  * 不使用 QMK 内置的 RGB_MATRIX_TIMEOUT。 */
 #define RGB_MATRIX_TIMEOUT 0
 #define RGB_MATRIX_SLEEP
+/* 默认全灭：上电不点亮任何灯珠，需要时用 FN + \ 打开（亮度/灯效仍取下面的默认值） */
+#define RGB_MATRIX_DEFAULT_ON false
 #define RGB_MATRIX_MAXIMUM_BRIGHTNESS 250
 #define RGB_MATRIX_DEFAULT_VAL 250
 #define RGB_MATRIX_DEFAULT_SPD 127
