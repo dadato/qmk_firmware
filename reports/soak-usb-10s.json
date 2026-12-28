@@ -1,0 +1,60 @@
+{
+  "suite": "soak",
+  "elf": ".build\\sk32_gh60_selftest_trimode.elf",
+  "probe": null,
+  "expected_mode": "auto",
+  "time": "2026-12-28 19:21:52",
+  "evidence": {
+    "mailbox_addr": "0x20002570",
+    "firmware_mode": 2,
+    "calibration": 983,
+    "hid": "3A27:60A0",
+    "port": null,
+    "latency_csv": "reports\\soak-usb-10s.latency.csv"
+  },
+  "metrics": {
+    "soak_usb": {
+      "iterations": 297,
+      "duration_s": 10.03,
+      "lost": 0,
+      "loss_rate": 0.0,
+      "press_latency_ms": {
+        "count": 297,
+        "mean": 17.6,
+        "p50": 17.52,
+        "p95": 18.93,
+        "p99": 21.65,
+        "max": 24.8,
+        "unit": "ms"
+      },
+      "release_latency_ms": {
+        "count": 297,
+        "mean": 10.7,
+        "p50": 10.84,
+        "p95": 12.0,
+        "p99": 13.05,
+        "max": 16.23,
+        "unit": "ms"
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "ENV-01",
+      "status": "PASS",
+      "detail": "mode=2, mailbox=0x20002570, cal=983",
+      "duration_s": 0.036
+    },
+    {
+      "id": "SOAK-01",
+      "status": "PASS",
+      "detail": "297 presses in 10.03s loss=0, mean=17.6ms p95=18.93ms p99=21.65ms max=24.8ms",
+      "duration_s": 10.659
+    }
+  ],
+  "summary": {
+    "pass": 2,
+    "fail": 0,
+    "skip": 0
+  }
+}

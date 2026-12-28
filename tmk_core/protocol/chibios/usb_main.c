@@ -520,10 +520,22 @@ void send_raw_hid(uint8_t *data, uint8_t length) {
     send_report(USB_ENDPOINT_IN_RAW, data, length);
 }
 
+#if defined(GH60_TEST_MODE) && (GH60_TEST_MODE == 2)
+extern bool gh60_test_via_usb_allowed(void);
+#endif
+
 void raw_hid_task(void) {
     uint8_t buffer[RAW_EPSIZE];
     while (receive_report(USB_ENDPOINT_OUT_RAW, buffer, sizeof(buffer))) {
+#if defined(GH60_TEST_MODE) && (GH60_TEST_MODE == 2)
+        /* 测试固件专用：无线模式下真实硬件 USB 数据线未接入，忽略来自 USB 的 RAW HID，
+         * 仅保留 2.4G/BLE 无线通路；避免测试板同时暴露 USB VIA 与无线 VIA 引起桌面 VIA 多设备混淆。 */
+        if (gh60_test_via_usb_allowed()) {
+            raw_hid_receive(buffer, sizeof(buffer));
+        }
+#else
         raw_hid_receive(buffer, sizeof(buffer));
+#endif
     }
 }
 

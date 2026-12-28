@@ -1,0 +1,77 @@
+{
+  "suite": "battery",
+  "elf": ".build\\sk32_gh60_selftest_trimode.elf",
+  "probe": null,
+  "expected_mode": "auto",
+  "time": "2026-12-28 19:18:13",
+  "evidence": {
+    "mailbox_addr": "0x20002570",
+    "firmware_mode": 2,
+    "calibration": 983,
+    "hid": "3A27:60A0",
+    "port": "COM12"
+  },
+  "metrics": {
+    "battery_mv": {
+      "4200": 4131,
+      "4000": 4072,
+      "3700": 3763,
+      "3500": 3561
+    }
+  },
+  "cases": [
+    {
+      "id": "ENV-01",
+      "status": "PASS",
+      "detail": "mode=2, mailbox=0x20002570, cal=983",
+      "duration_s": 0.036
+    },
+    {
+      "id": "BAT-01",
+      "status": "PASS",
+      "detail": "battery convergence OK: {4200: 4131, 4000: 4072, 3700: 3763, 3500: 3561}",
+      "duration_s": 19.802
+    },
+    {
+      "id": "BAT-02",
+      "status": "PASS",
+      "detail": "low+critical events emitted; battery_locked=1",
+      "duration_s": 12.884
+    },
+    {
+      "id": "BAT-03",
+      "status": "PASS",
+      "detail": "charging=1 clears battery_locked; USB HID key OK after vbus baseline",
+      "duration_s": 2.046
+    },
+    {
+      "id": "BAT-04",
+      "status": "PASS",
+      "detail": "locked key blocked (log+no HID); vbus override unlocks and key recovers on USB HID",
+      "duration_s": 5.018
+    },
+    {
+      "id": "BAT-05",
+      "status": "PASS",
+      "detail": "3700mV recovery clears lock (wake_log=no); USB HID key OK",
+      "duration_s": 12.016
+    },
+    {
+      "id": "BAT-06",
+      "status": "PASS",
+      "detail": "invalid ADC samples (raw=0/4095, vref=0) ignored; keyboard responsive",
+      "duration_s": 4.809
+    },
+    {
+      "id": "BAT-07",
+      "status": "PASS",
+      "detail": "ADC override cleared (adc_ctrl=0); real ADC path restored, key OK",
+      "duration_s": 0.673
+    }
+  ],
+  "summary": {
+    "pass": 8,
+    "fail": 0,
+    "skip": 0
+  }
+}

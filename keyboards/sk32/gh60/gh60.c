@@ -38,9 +38,16 @@ static bool battery_locked;
 static uint8_t recovery_samples;
 static uint32_t last_recovery;
 static bool recovering;
-static bool clear_held;
 static bool clear_requested;
-static uint32_t clear_pressed_at;
+/* 无线模式/槽位、配对、清除全部绑定均需长按 GH60_HOLD_MS 才触发，避免误触；
+ * 重新配对本身会覆盖旧绑定，因此不再需要单独的“解绑当前槽”键。 */
+#define GH60_HOLD_MS 3000U
+static bool hold_held;
+static bool hold_fired;
+static uint16_t hold_keycode;
+static uint8_t hold_row;
+static uint8_t hold_col;
+static uint32_t hold_pressed_at;
 static bool rgb_idle_off;
 static bool mac_mode;
 
@@ -162,6 +169,18 @@ static bool gh60_usb_present(void) {
         s_usb_suspending     = false;
         s_usb_suspend_passes = 0;
         if (s_usb_host_lost) {
+#if GH60_TEST_ACTIVE
+            /* 测试固件：邮箱显式模拟 VBUS 在位时立即恢复 USB 优先，
+             * 无需等待下一次重新枚举（测试板 PC1 分压可能未装配）。 */
+            if (gh60_test_mb.magic == GH60_TEST_MAGIC &&
+                (gh60_test_mb.vbus_ctrl & GH60_TEST_IO_OVERRIDE) != 0U &&
+                (gh60_test_mb.vbus_ctrl & GH60_TEST_IO_VALUE) != 0U) {
+                s_usb_host_lost   = false;
+                s_usb_reenumerated = false;
+                gh60_logf("[usb] host back");
+                return true;
+            }
+#endif
             if (!s_usb_reenumerated) { return false; }
             s_usb_host_lost = false;
             gh60_logf("[usb] host back");
@@ -175,6 +194,14 @@ static bool gh60_usb_present(void) {
     return USBD1.state == USB_SUSPENDED;
 #endif
 }
+
+#if GH60_TEST_ACTIVE && defined(GH60_TEST_MODE) && (GH60_TEST_MODE == 2)
+/* 测试固件：模拟真实产品“无线模式下 USB 数据线未接入”，无线模式时 USB RAW HID 不应答 VIA；
+ * USB 模式（或邮箱模拟 VBUS 在位）下仍正常应答。 */
+bool gh60_test_via_usb_allowed(void) {
+    return gh60_usb_present();
+}
+#endif
 
 /* 无线模式空闲 60s 后关灯；USB 有线模式不做定时无动作熄灭，保持常亮 */
 #define GH60_RGB_IDLE_TIMEOUT_MS 60000U
@@ -224,27 +251,59 @@ void gh60_boost_enable(void) {
 }
 
 static void module_power(bool on) {
+#if GH60_TEST_ACTIVE
+    /* 测试板硬件缺陷（P1-22）：拉低 RF_EN 会同时切断 +3.3V（含 SK32 VDDIO），
+     * 进入 SLEEP 后 SWD/DAPLink 失联，邮箱无法在 STOP 中写唤醒源。
+     * 测试固件保持 RF_EN 为高，确保 STOP 期间 SWD 可用；量产逻辑不变。 */
+    (void)on;
+    palWriteLine(PC2, PAL_HIGH);
+#else
     palWriteLine(PC2, on ? PAL_HIGH : PAL_LOW);
+#endif
+}
+
+static void sleep_wait_tick(void) {
+#if GH60_TEST_ACTIVE
+    /* 测试固件：真实 STOP 会停 SWD/AHB-AP 时钟，DAPLink 事务可能无限挂住，
+     * 邮箱无法在深睡中写唤醒源。用 10ms 节拍空转模拟 STOP 周期，
+     * 保持休眠状态机与 ~1s 电池采样节拍可测；量产仍调用真实 STOP。 */
+    wait_ms(10);
+#else
+    sk32_lowpower_stop_enter();
+    sk32_lowpower_stop_restore();
+#endif
 }
 
 static void sleep_enter(void) {
     gh60_logf("[pwr] sleep");
     gh60_log_flush();
     sleeping = true;
+    hold_held = hold_fired = false;
     status_led_key = 0xFF;
     palSetLine(PB5);
     palClearLine(PC13);
     palClearLine(PC14);
     palClearLine(PC15);
+#if !GH60_TEST_ACTIVE
     kbcu_suspend_enter();
+#endif
 }
 
 static void sleep_leave(void) {
     gh60_boost_enable();
     if (sleeping) {
+#if !GH60_TEST_ACTIVE
         kbcu_suspend_leave();
+#endif
         sleeping = false;
         led_update_kb(host_keyboard_led_state());
+        /* 唤醒后刷新 QMK 输入活动时间戳：否则 idle 钩子仍返回睡前累计的空闲时长，
+         * 唤醒防抖 2s 一过 power_task 会立刻重新判定 60s/5min/30min 超时并再次入睡，
+         * 表现为“每 2s sleep/wake”循环（充电/VBUS 唤醒源常驻时尤其必现）。 */
+        {
+            uint32_t now = timer_read32();
+            set_activity_timestamps(now, now, now);
+        }
         gh60_logf("[pwr] wake");
     }
 }
@@ -324,7 +383,11 @@ static bool battery_sample(uint16_t *mv, uint8_t *pct, bool *charging) {
         reference = adc_read(TO_MUX(17, 0));
         adcSK32DisableVREF(&ADCD1);
     }
-    uint16_t calibration = *(const uint16_t *)0x1FFFF7BA;
+    /* SK32 系统存储区的 VREFINT_CAL 为大端字节序（0x1FFFF7BA 字节为 03 D7，
+     * 实际值 0x03D7=983，对应 VREFINT≈1.20V@VDDA=5V）；直接按小端 16 位读
+     * 会得到 0xD703=55043 而被误判无效。 */
+    uint16_t cal_raw     = *(const uint16_t *)0x1FFFF7BA;
+    uint16_t calibration = (uint16_t)((cal_raw >> 8) | (cal_raw << 8));
     if (raw <= 0 || reference <= 0 || calibration == 0 || calibration > 4095) {
         return false;
     }
@@ -375,18 +438,19 @@ static void status_led_update(const wb_kbd_snapshot_t *state) {
         return;
     }
     uint8_t key;
-    if (state->charging) {
-        key = LED_KEY_CHARGING;
-    } else if (state->batt_low || state->batt_crit) {
-        key = LED_KEY_LOW_BATT;
-    } else if (state->mode == WB_KBD_MODE_BLE) {
+    if (state->mode == WB_KBD_MODE_BLE) {
         key = state->wl == WB_KBD_WL_BLE_PAIRING ? LED_KEY_BLE_PAIRING :
               state->linked ? LED_KEY_BLE_LINKED : LED_KEY_BLE_DISCONN;
     } else if (state->mode == WB_KBD_MODE_2G4) {
         key = state->wl == WB_KBD_WL_2G4_PAIRING ? LED_KEY_2G4_PAIRING :
               state->linked ? LED_KEY_2G4_LINKED : LED_KEY_2G4_DISCONN;
-    } else {
+    } else if (!state->charging) {
         key = LED_KEY_USB;
+    } else {
+        key = LED_KEY_CHARGING;
+    }
+    if (state->batt_low || state->batt_crit) {
+        key = LED_KEY_LOW_BATT;
     }
     uint32_t now = timer_read32();
     if (key != status_led_key) {
@@ -399,7 +463,7 @@ static void status_led_update(const wb_kbd_snapshot_t *state) {
     bool red = false, green = false, blue = false;
     switch (key) {
         case LED_KEY_CHARGING:
-            red = steady;
+            red = true;
             break;
         case LED_KEY_LOW_BATT:
             red = slow;
@@ -436,22 +500,55 @@ static void status_led_update(const wb_kbd_snapshot_t *state) {
 }
 
 static bool gh60_charge_present(void) {
-    bool charging = (palReadLine(PB6) == PAL_LOW);
 #if GH60_TEST_ACTIVE
     if (gh60_test_mb.magic == GH60_TEST_MAGIC && (gh60_test_mb.charge_ctrl & GH60_TEST_IO_OVERRIDE) != 0U) {
-        charging = (gh60_test_mb.charge_ctrl & GH60_TEST_IO_VALUE) != 0U;
+        return (gh60_test_mb.charge_ctrl & GH60_TEST_IO_VALUE) != 0U;
     }
 #endif
-    return charging;
+    /* PB6=TP4056 CHRG，低=充电中。实测未接电池/充电终止时该脚会 2~3Hz 抖动，
+     * 直接电平判定会导致充电状态误报、低电锁定被误清、深睡被反复“充电唤醒”。
+     * 这里要求连续 1000ms 低电平才认定充电中；真实充电时 CHRG 恒低，仅延迟约 1s。 */
+    static bool     low_active;
+    static bool     qualified;
+    static uint32_t low_since;
+    bool            raw = (palReadLine(PB6) == PAL_LOW);
+    if (!raw) {
+        low_active = false;
+        qualified  = false;
+        return false;
+    }
+    if (!low_active) {
+        low_active = true;
+        low_since  = timer_read32();
+    } else if (!qualified && timer_elapsed32(low_since) >= 1000U) {
+        qualified = true;
+    }
+    return qualified;
 }
 
 static uint32_t idle_elapsed(void) {
+    /* 充电或 VBUS 在位时不进入空闲/深睡：睡眠唤醒源是电平检测，
+     * 带电源入睡会被立刻唤醒并反复 sleep/wake。 */
+    if (gh60_charge_present() || gh60_vbus_present()) {
+        return 0;
+    }
     for (uint8_t row = 0; row < MATRIX_ROWS; ++row) {
         if (matrix_get_row(row)) {
             return 0;
         }
     }
     return last_input_activity_elapsed();
+}
+
+/* 休眠状态下检测按键唤醒源。测试固件跳过 kbcu_suspend_enter/leave，KBCU 仍在正常扫描，
+ * kbcu_suspend_keys_down() 直接读扫描中的 KEY 行会误判有键按下，导致入睡后约 10ms 立刻
+ * 被“唤醒”（空闲睡眠 2s sleep/wake 循环）；测试构建改用 SWD 邮箱按键作为唤醒源。 */
+static bool sleep_wake_source_active(void) {
+#if GH60_TEST_ACTIVE
+    return gh60_test_keys_active();
+#else
+    return (kbcu_suspend_keys_down() != 0U) || (kbcu_suspend_take_edges() != 0U);
+#endif
 }
 
 /* 无线库的差分事件：模式/槽位/链路/电量/休眠/失联等关键节点都从这里出 log */
@@ -632,15 +729,6 @@ static void gh60_log_key(uint16_t keycode, bool pressed) {
         case WB_UNPAIR:
             gh60_logf("[key] unpair");
             break;
-        case WB_RESET:
-            gh60_logf("[key] module reset");
-            break;
-        case WB_HOST_NEXT:
-            gh60_logf("[key] host next");
-            break;
-        case WB_HOST_PREV:
-            gh60_logf("[key] host prev");
-            break;
         case WB_PROFILE_1:
             gh60_logf("[key] profile 1");
             break;
@@ -650,19 +738,48 @@ static void gh60_log_key(uint16_t keycode, bool pressed) {
         case WB_PROFILE_3:
             gh60_logf("[key] profile 3");
             break;
-        case WB_UNPAIR_ALL:
-            gh60_logf("[key] unpair-all hold start");
-            break;
         default:
             break;
     }
 }
 
+/* 需长按触发的无线功能键：模式/槽位切换、配对、清全部绑定必须按住 3s 才生效，
+ * 短按仅记录保持起点并被吞掉，避免误触切模式或清掉绑定。 */
+static bool gh60_key_long_press(uint16_t keycode) {
+    switch (keycode) {
+        case WB_PROFILE_1:
+        case WB_PROFILE_2:
+        case WB_PROFILE_3:
+        case WB_KC_BLE:
+        case WB_KC_2G4:
+        case WB_PAIR:
+        case WB_UNPAIR_ALL:
+            return true;
+        default:
+            return false;
+    }
+}
+
 bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
+    /* 长按中的键可能在 FN 先松开后才释放，届时 keycode 已解析成基底层按键；
+     * 按物理矩阵位置识别释放，避免长度保持状态残留导致短按也误触发。 */
+    if (hold_held && !record->event.pressed && record->event.key.row == hold_row &&
+        record->event.key.col == hold_col) {
+        hold_held = false;
+    }
     if (battery_locked && !gh60_vbus_present() && !gh60_charge_present()) {
+#if GH60_TEST_ACTIVE
+        static uint32_t blocked_log_ms;
+        if (record->event.pressed && timer_elapsed32(blocked_log_ms) >= 200U) {
+            blocked_log_ms = timer_read32();
+            gh60_logf("[key] blocked: battery_locked");
+        }
+#endif
         return false;
     }
-    gh60_log_key(keycode, record->event.pressed);
+    if (!gh60_key_long_press(keycode)) {
+        gh60_log_key(keycode, record->event.pressed);
+    }
     /* QK_USER_0：手动切换无线 Mac 布局（有线模式仍由 OS_DETECTION 判定） */
     if (keycode == QK_USER_0) {
         if (record->event.pressed) {
@@ -678,7 +795,8 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
         return false;
     }
     if (gh60_usb_present() && keycode >= WB_MODE_NEXT && keycode <= WB_UNPAIR_ALL) {
-        clear_held = clear_requested = false;
+        clear_requested = false;
+        hold_held       = false;
         if (record->event.pressed) {
             gh60_logf("[key] ignored: usb active");
         }
@@ -690,10 +808,19 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
         }
         return false;
     }
-    if (keycode == WB_UNPAIR_ALL) {
-        clear_held = record->event.pressed;
-        clear_pressed_at = timer_read32();
-        wb_kbd_activity(&wireless);
+    if (gh60_key_long_press(keycode)) {
+        if (record->event.pressed) {
+            hold_held       = true;
+            hold_fired      = false;
+            hold_keycode    = keycode;
+            hold_row        = record->event.key.row;
+            hold_col        = record->event.key.col;
+            hold_pressed_at = timer_read32();
+            wb_kbd_activity(&wireless);
+            gh60_logf(keycode == WB_UNPAIR_ALL ? "[key] unpair-all hold start" : "[key] hold start");
+        } else {
+            hold_held = false;
+        }
         return false;
     }
     /* WB_PROFILE_1..3 的“先切 BLE 再设槽”由无线库内部完成（带延迟下发），
@@ -723,39 +850,42 @@ void housekeeping_task_kb(void) {
                 bool charging;
                 locked_sample_div = 0U;
                 battery_sample(&mv, &pct, &charging);
+#if !GH60_TEST_ACTIVE
                 (void)kbcu_suspend_take_edges();
+#endif
                 if (!battery_locked) {
                     wb_kbd_wake(&wireless);
                 }
             }
             if (sleeping && battery_locked) {
-                sk32_lowpower_stop_enter();
-                sk32_lowpower_stop_restore();
+                sleep_wait_tick();
             }
-        } else if (gh60_vbus_present() || gh60_charge_present() ||
-                   kbcu_suspend_keys_down() || kbcu_suspend_take_edges()
-#if GH60_TEST_ACTIVE
-                   || gh60_test_keys_active()
-#endif
-                   ) {
+        } else if (gh60_vbus_present() || gh60_charge_present() || sleep_wake_source_active()) {
             /* VBUS/充电插入同样必须能唤醒：不能只依赖 10ms STOP tick 后
              * USB 控制器自行枚举或 SysTick 充电采样（STOP 中 SysTick 停走）。 */
             wb_kbd_wake(&wireless);
         } else {
-            sk32_lowpower_stop_enter();
-            sk32_lowpower_stop_restore();
+            sleep_wait_tick();
         }
         housekeeping_task_user();
         return;
     }
     if (gh60_usb_present()) {
-        clear_held = clear_requested = false;
+        clear_requested = false;
+        hold_held       = false;
     }
-    if (clear_held && timer_elapsed32(clear_pressed_at) >= 5000) {
-        clear_held = false;
-        clear_requested = true;
-        gh60_logf("[key] unpair-all armed");
-        wb_kbd_mode_set(&wireless, preferred_mode);
+    if (hold_held && !hold_fired && timer_elapsed32(hold_pressed_at) >= GH60_HOLD_MS) {
+        hold_fired = true;
+        if (hold_keycode == WB_UNPAIR_ALL) {
+            clear_requested = true;
+            gh60_logf("[key] unpair-all armed");
+            wb_kbd_mode_set(&wireless, preferred_mode);
+        } else {
+            gh60_log_key(hold_keycode, true);
+            keyrecord_t rec = {0};
+            rec.event.pressed = true;
+            (void)wb_kbd_process_record(&wireless, hold_keycode, &rec);
+        }
     }
     if (clear_requested && wb_kbd_ready(&wireless)) {
         clear_requested = false;

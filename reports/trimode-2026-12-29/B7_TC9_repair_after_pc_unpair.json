@@ -1,0 +1,90 @@
+{
+  "case": "B7_TC9_repair_after_pc_unpair",
+  "pass": true,
+  "checks": [
+    {
+      "label": "起始已配对并连接",
+      "pass": true,
+      "detail": "last=True"
+    },
+    {
+      "label": "Windows删除蓝牙配对记录成功",
+      "pass": true,
+      "detail": "{'found': True, 'before': True, 'status': 0}"
+    },
+    {
+      "label": "键盘检测到断链且不自动重连已删除主机",
+      "pass": true,
+      "detail": "elapsed=0.1s state={'mode': 1, 'link': 0, 'intent': 1, 'profile': 1, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 1, 'preferred_profile': 1, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 0, 'batt_pct': 255, 'status_led_key': 5}"
+    },
+    {
+      "label": "解配后键盘回到普通回连态(非配对)",
+      "pass": true,
+      "detail": "{'mode': 1, 'link': 0, 'intent': 1, 'profile': 1, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 1, 'preferred_profile': 1, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 0, 'batt_pct': 255, 'status_led_key': 5}"
+    },
+    {
+      "label": "解配后键盘不出现为可发现设备",
+      "pass": true,
+      "detail": "[]"
+    },
+    {
+      "label": "解配后LED蓝慢闪",
+      "pass": true,
+      "detail": "tr=2"
+    },
+    {
+      "label": "Windows已配对列表不再显示该键盘",
+      "pass": true,
+      "detail": "{'exists': True, 'name': 'GH60-98F0FF-BT1', 'paired': False, 'connected': 0}"
+    },
+    {
+      "label": "通道1长按FN+P进入配对(intent=2)",
+      "pass": true,
+      "detail": "t0=1798477941.0905604"
+    },
+    {
+      "label": "通道1可发现广播含GH60+0x1812",
+      "pass": true,
+      "detail": "[{'addr': 'C0:18:11:6A:F6:71', 'name': 'GH60-98F0FF-BT1', 'svcs': ['00001812-0000-1000-8000-00805f9b34fb'], 'mfg': {'6': '030080'}, 'rssi': -55}]"
+    },
+    {
+      "label": "通道1点击前PC未自动连接",
+      "pass": true,
+      "detail": "{'exists': True, 'name': 'GH60-98F0FF-BT1', 'paired': False, 'connected': 0}"
+    },
+    {
+      "label": "通道1UIA找到并点击GH60",
+      "pass": true,
+      "detail": " GH60-98F0FF-BT1: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、\nITEM GH60-98F0FF-BT1: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、\nCLICK 1458,346\n--- dialog texts after click ---\n[Text] 你的设备已准备就绪!\n[Text] GH60-98F0FF-BT1\n[Text] 已连接\n"
+    },
+    {
+      "label": "通道1UIA提示已连接/已准备就绪",
+      "pass": true,
+      "detail": " GH60-98F0FF-BT1: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、\nITEM GH60-98F0FF-BT1: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、\nCLICK 1458,346\n--- dialog texts after click ---\n[Text] 你的设备已准备就绪!\n[Text] GH60-98F0FF-BT1\n[Text] 已连接\n"
+    },
+    {
+      "label": "通道1配对成功并连接",
+      "pass": true,
+      "detail": "elapsed=0.1s last=True"
+    },
+    {
+      "label": "重新配对成功(无需清除键盘绑定/恢复出厂)",
+      "pass": true,
+      "detail": "old=C0:17:11:6A:F6:71 new=C0:18:11:6A:F6:71"
+    },
+    {
+      "label": "Windows配对列表仅显示新地址",
+      "pass": true,
+      "detail": "{'C017116AF671': {'exists': True, 'name': 'GH60-98F0FF-BT1', 'paired': False, 'connected': 0}, 'C018116AF671': {'exists': True, 'name': 'GH60-98F0FF-BT1', 'paired': True, 'connected': 1}}"
+    }
+  ],
+  "notes": [
+    "初始配对地址=C0:17:11:6A:F6:71",
+    "WinRT UnpairAsync -> {'found': True, 'before': True, 'status': 0}",
+    "解配后scan=[{\"addr\": \"C0:17:11:6A:F6:71\", \"name\": \"\", \"svcs\": [], \"mfg\": {\"6\": \"030080\"}, \"rssi\": -55}]",
+    "scan(profile1)=[{\"addr\": \"C0:18:11:6A:F6:71\", \"name\": \"GH60-98F0FF-BT1\", \"svcs\": [\"00001812-0000-1000-8000-00805f9b34fb\"], \"mfg\": {\"6\": \"030080\"}, \"rssi\": -55}]",
+    "UIA(profile1)=﻿SETTINGS 设置 | NORMALIZE FAIL | CLOSED OLD DIALOG | ADD BUTTON True | DIALOG  | BT BUTTON True | SHOWALL True | CANDIDATES GH60-98F0FF-BT1: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、 | ITEM GH60-98F0FF-BT1: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、 | CLICK 1458,346 | --- dialog texts after click --- | [Text] 你的设备已准备就绪! | [Text] GH60-98F0FF-BT1 | [Text] 已连接 | ",
+    "H2=[14986] [wl] link down\r\n[23270] [key] hold start\r\n[26271] [key] pair\r\n[49491] [wl] link up\r\n"
+  ],
+  "ts": 1798477976.9601982
+}

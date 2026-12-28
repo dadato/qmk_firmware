@@ -87,13 +87,12 @@
 - 上电/唤醒后无线模式取 EEPROM 偏好（默认 BLE 槽 1）；`wb_kbd_restore()` 设置 `last_wireless_mode` 与 `saved_profile`。
 - 模式切换键（无线模式且 USB 不在位时可用）：
   - `WB_MODE_NEXT`：USB → BLE → 2.4G → USB 循环（当前键位表未使用）；
-  - `WB_KC_BLE / WB_KC_2G4 / WB_KC_USB`：直接切换（USB 在无线模式下选择会把主机驱动切到有线，需再切回）；
-  - `WB_PROFILE_1..3`：选 BLE 槽并自动切 BLE（存在 P0-2 缺陷）；
-  - `WB_HOST_NEXT/PREV`：BLE 槽循环切换；
-  - `WB_PAIR`：按当前/最近无线模式发起配对（USB 在位被屏蔽，见 P1-1）；
-  - `WB_UNPAIR` / `WB_UNPAIR_ALL`：均发 `CLEAR_BONDING`，模块清除全部 BLE 绑定与 Dongle 绑定记录（见 P1-2）；
-  - `WB_RESET`：发 `RESET` 软复位模组；
-  - `FN+Esc`（`WB_UNPAIR_ALL`）长按 5s：切到最近无线模式，待模块就绪后清全部绑定（`gh60.c:673-683`）。
+  - `WB_KC_BLE / WB_KC_2G4`：直接切换（USB 在无线模式下选择会把主机驱动切到有线，需再切回；键位需长按 3s 触发），`WB_KC_USB` 当前键位表未使用；
+  - `WB_PROFILE_1..3`：选 BLE 槽并自动切 BLE（存在 P0-2 缺陷；键位需长按 3s 触发）；
+  - `WB_HOST_NEXT/PREV`、`WB_RESET`：已从键位表删除（键位透明）；
+  - `WB_PAIR`：按当前/最近无线模式发起配对（需长按 3s 触发，USB 在位被屏蔽，见 P1-1）；重新配对直接覆盖旧绑定，`WB_UNPAIR` 已不再绑定到键位；
+  - `WB_UNPAIR_ALL`：发 `CLEAR_BONDING`，模块清除全部 BLE 绑定与 Dongle 绑定记录（见 P1-2）；
+  - `FN+Esc`（`WB_UNPAIR_ALL`）长按 3s：切到最近无线模式，待模块就绪后清全部绑定。
 - 转换顺序（模组端）：`SET_MODE` 导致模组保存配置并**异步复位**（模式变化时）；`SET_CHANNEL` 切换 BLE 槽并重启广播/重连环；`CLEAR_BONDING` 清全部绑定并复位。
 
 ## 5. 键位规格（VIA 键位表，默认键位表差异见问题清单）
@@ -103,17 +102,17 @@
 
 | 按键 | 功能 | 按键 | 功能 |
 |---|---|---|---|
-| FN+Q / W / E | BLE 槽 1 / 2 / 3（应自动切 BLE） | FN+P | 配对 `WB_PAIR` |
-| FN+R | 切 2.4G | FN+N | 清绑定（实际清全部） |
-| FN+V / B | BLE 槽上一个 / 下一个 | FN+/ | 模组软复位 `WB_RESET` |
-| FN+C | Mac/Win 布局开关（写 user EEPROM） | FN+Esc 长按 5s | 清全部绑定 |
+| FN+Q / W / E 长按 3s | BLE 槽 1 / 2 / 3（应自动切 BLE） | FN+P 长按 3s | 配对 `WB_PAIR` |
+| FN+R 长按 3s | 切 2.4G | FN+N | 透明（`WB_UNPAIR` 已移除） |
+| FN+V / B | 透明（`WB_HOST_PREV/NEXT` 已移除） | FN+/ | 透明（`WB_RESET` 已移除） |
+| FN+C | Mac/Win 布局开关（写 user EEPROM） | FN+Esc 长按 3s | 清全部绑定 |
 | FN+Y/U/I/O | 上一曲 / 播放暂停 / 下一曲 / 静音 | FN+A | NKRO 开关 |
 | FN+S/D | Ins / Del | FN+F/G | PgUp / PgDn |
 | FN+H | 清 EEPROM（`QK_CLEAR_EEPROM`） | FN+J | PrintScreen |
 | FN+K/L/; | Home / Up / End | FN+M/,/. | Left / Down / Right |
 | FN+1..0/-/= | F1..F12 | FN+Backspace | `QK_BOOT` |
 | FN+[ / ] | RGB 亮度减 / 加 | FN+\ | RGB 开关 |
-| FN+Z/X | 上一 / 下一灯效 | FN+'（仅 via 键位） | `WB_KC_BLE` |
+| FN+Z/X | 上一 / 下一灯效 | FN+' 长按 3s | `WB_KC_BLE` |
 
 - 默认键位差异：`WB_KC_BLE` 在 FN+T（T 键）；FN+' 为透明=`'`；via 键位 T=`XXXXXXX`。
 
@@ -124,17 +123,17 @@
 | 优先级 | 条件 | 显示 |
 |---|---|---|
 | 1 | `sleeping` 或 USB suspend 或 电源状态 != ACTIVE（IDLE/STANDBY/SLEEP） | 全灭 |
-| 2 | 充电中 | 红常亮 15s 后灭 |
-| 3 | `batt_low`（≤20% 且未到 crit） | 红慢闪 1Hz |
-| 4 | BLE 配对中（`wl==BLE_PAIRING` 或 mode BLE 且 STATUS intent==2） | 蓝快闪 4Hz |
-| 5 | BLE 已连接 | 蓝常亮 15s 后灭 |
-| 6 | BLE 未连接 | 蓝慢闪 1Hz |
-| 7 | 2.4G 配对中 | 绿快闪 4Hz |
-| 8 | 2.4G 已连接 | 绿常亮 15s 后灭 |
-| 9 | 2.4G 未连接 | 绿慢闪 1Hz |
-| 10 | USB 模式 | 黄（红+绿）常亮 15s 后灭 |
+| 2 | BLE 配对中（`wl==BLE_PAIRING` 或 mode BLE 且 STATUS intent==2） | 蓝快闪 4Hz |
+| 3 | BLE 已连接 | 蓝常亮 15s 后灭 |
+| 4 | BLE 未连接 | 蓝慢闪 1Hz |
+| 5 | 2.4G 配对中 | 绿快闪 4Hz |
+| 6 | 2.4G 已连接 | 绿常亮 15s 后灭 |
+| 7 | 2.4G 未连接 | 绿慢闪 1Hz |
+| 8 | USB 模式 | 黄（红+绿）常亮 15s 后灭 |
+| 9 | 充电中 | 红常亮，持续 |
+| 10 | `batt_low`（≤20% 且未到 crit） | 红慢闪 1Hz |
 
-- 闪烁持续到状态改变；「常亮 15s 后灭」按状态进入时刻计时。
+- 闪烁持续到状态改变；「常亮 15s 后灭」按状态进入时刻计时；充电中红灯常亮持续。
 - Caps 灯 LED2：PB5 低亮，由 `led_update_kb` 依据 `host_keyboard_led_state().caps_lock` 控制；睡眠/USB suspend 时强制熄灭。
 - LVGL/OLED：无（GH60 无屏幕）。
 

@@ -1,0 +1,64 @@
+{
+  "suite": "usb",
+  "elf": ".build\\sk32_gh60_selftest_trimode.elf",
+  "probe": null,
+  "expected_mode": "auto",
+  "time": "2026-12-28 19:19:00",
+  "evidence": {
+    "mailbox_addr": "0x20002570",
+    "firmware_mode": 2,
+    "calibration": 983,
+    "hid": "3A27:60A0",
+    "port": "COM12"
+  },
+  "metrics": {},
+  "cases": [
+    {
+      "id": "ENV-01",
+      "status": "PASS",
+      "detail": "mode=2, mailbox=0x20002570, cal=983",
+      "duration_s": 0.036
+    },
+    {
+      "id": "USB-01",
+      "status": "PASS",
+      "detail": "USB HID key injection OK (latency=9.4ms)",
+      "duration_s": 0.663
+    },
+    {
+      "id": "USB-02",
+      "status": "PASS",
+      "detail": "WB_KC_BLE/2G4/PAIR ignored while USB active; USB HID OK",
+      "duration_s": 1.33
+    },
+    {
+      "id": "USB-03",
+      "status": "PASS",
+      "detail": "vbus loss -> USB HID silent, Dongle HID receives key",
+      "duration_s": 0.761
+    },
+    {
+      "id": "USB-04",
+      "status": "PASS",
+      "detail": "target reset -> USB HID re-enumerated, key OK (latency=9.6ms, boot_log=yes)",
+      "duration_s": 3.031
+    },
+    {
+      "id": "USB-06",
+      "status": "SKIP",
+      "detail": "USB-06 真实热插拔需要外部可控 USB 开关/人工插拔，默认 SKIP",
+      "duration_s": 0.0
+    },
+    {
+      "id": "USB-07",
+      "status": "SKIP",
+      "detail": "USB-07 主机挂起需要可编程主机 suspend/外部开关，默认 SKIP",
+      "duration_s": 0.0
+    }
+  ],
+  "summary": {
+    "pass": 5,
+    "fail": 0,
+    "skip": 2
+  }
+}

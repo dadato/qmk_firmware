@@ -1,0 +1,56 @@
+{
+  "suite": "keys",
+  "elf": ".build\\sk32_gh60_selftest_trimode.elf",
+  "probe": null,
+  "expected_mode": "auto",
+  "time": "2026-12-28 19:20:25",
+  "evidence": {
+    "mailbox_addr": "0x20002570",
+    "firmware_mode": 2,
+    "calibration": 983,
+    "hid": "3A27:60A0",
+    "port": "COM12"
+  },
+  "metrics": {
+    "usb_press_latency_ms": {
+      "count": 60,
+      "mean": 10.38,
+      "p50": 10.48,
+      "p95": 11.58,
+      "p99": 12.79,
+      "max": 14.18,
+      "unit": "ms"
+    }
+  },
+  "cases": [
+    {
+      "id": "ENV-01",
+      "status": "PASS",
+      "detail": "mode=2, mailbox=0x20002570, cal=983",
+      "duration_s": 0.036
+    },
+    {
+      "id": "KEY-01",
+      "status": "PASS",
+      "detail": "60 keys verified, latency mean=10.38ms",
+      "duration_s": 2.229
+    },
+    {
+      "id": "KEY-02",
+      "status": "PASS",
+      "detail": "14 unused cells silent",
+      "duration_s": 1.222
+    },
+    {
+      "id": "KEY-03",
+      "status": "PASS",
+      "detail": "4 combos verified",
+      "duration_s": 0.123
+    }
+  ],
+  "summary": {
+    "pass": 4,
+    "fail": 0,
+    "skip": 0
+  }
+}

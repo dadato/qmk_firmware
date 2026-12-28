@@ -41,7 +41,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         WB_UNPAIR_ALL, KC_F1, KC_F2, KC_F3, KC_F4, KC_F5, KC_F6, KC_F7, KC_F8, KC_F9, KC_F10, KC_F11, KC_F12, QK_BOOT,
         _______, WB_PROFILE_1, WB_PROFILE_2, WB_PROFILE_3, WB_KC_2G4, WB_KC_BLE, KC_MPRV, KC_MPLY, KC_MNXT, KC_MUTE, WB_PAIR, RM_VALD, RM_VALU, RM_TOGG,
         _______, NK_TOGG, KC_INS, KC_DEL, KC_PGUP, KC_PGDN, QK_CLEAR_EEPROM, KC_PSCR, KC_HOME, KC_UP, KC_END, WB_KC_BLE, KC_ENT,
-        _______, RM_PREV, RM_NEXT, MAC_TOGGLE, WB_HOST_PREV, WB_HOST_NEXT, WB_UNPAIR, KC_LEFT, KC_DOWN, KC_RGHT, WB_RESET, _______,
+        _______, RM_PREV, RM_NEXT, MAC_TOGGLE, _______, _______, _______, KC_LEFT, KC_DOWN, KC_RGHT, _______, _______,
         _______, _______, _______, _______, _______, _______, _______, _______
     ),
 };

@@ -234,8 +234,8 @@ python -m selftest.runner --profile trimode --suite all \
 |---|---|---|---|
 | LAY-01 | 通用 | 单独置位 `MO(_FN)=(4,13)`，再加 `(0,1)`（Base=1）观察 100 ms | 输出 `F1`（FN 层），Base 层 1 不触发；松开 FN 后再按 `(0,1)` 输出 `1` |
 | LAY-02 | 通用 | 依次用邮箱触发 FN 层无害键：`(1,7)`=MPRV、`(1,8)`=MPLY、`(1,9)`=MNXT、`(1,10)`=MUTE、`(2,9)`=Home、`(2,10)`=Up、`(2,11)`=End、`(3,8)`=Left、`(3,9)`=Down、`(3,10)`=Right | HID/Consumer/System 报告符合预期；FN 层映射正确 |
-| LAY-03 | 通用 | 按住 FN，按 `(1,5)`（WB_KC_2G4）或 `(1,6)`（WB_KC_BLE） | H2 日志出现 `[key] mode 2G4` / `[key] mode BLE`；无线模式下允许切换，USB 模式下被屏蔽（见 USB 用例） |
-| LAY-04 | M2 无线 | 按 `WB_PAIR=(1,11)`（FN+P）、`WB_UNPAIR=(3,7)`、`WB_RESET=(3,11)` | H2 日志出现对应 `[key] pair/unpair/module reset`，当前配对/链路状态按设计变化（配对结果事件可等待） |
+| LAY-03 | 通用 | 按住 FN，长按 ≥3s 按 `(1,5)`（WB_KC_2G4）或 `(1,6)`（WB_KC_BLE） | 短按仅 `[key] hold start` 不切模式；长按 3s 后 H2 日志出现 `[key] mode 2G4` / `[key] mode BLE`；无线模式下允许切换，USB 模式下被屏蔽（见 USB 用例） |
+| LAY-04 | M2 无线 | 短按 `WB_PROFILE_x`/`WB_KC_BLE`/`WB_KC_2G4`/`WB_PAIR`/`WB_UNPAIR_ALL` 不触发；长按 ≥3s 触发；`(3,5)/(3,6)/(3,7)/(3,10)` | H2 日志：短按仅 `[key] hold start`（UNPAIR_ALL 为 `[key] unpair-all hold start`）；长按 3s 后出现对应 `[key] profile N / mode BLE / mode 2G4 / pair / unpair-all armed`；`(3,5)/(3,6)/(3,7)/(3,10)` 已透明（WB_HOST_PREV/NEXT、WB_UNPAIR、WB_RESET 已移除） |
 
 > `QK_BOOT=(0,14)`（FN+Backspace）与 `QK_CLEAR_EEPROM=(2,6)`（FN+G）不在常规套件触发，避免破坏固件/数据；EEPROM 用例单独管理。
 
@@ -289,7 +289,7 @@ python -m selftest.runner --profile trimode --suite all \
 | USB-02 | M2 | USB 在位时按 FN+`WB_KC_BLE=(1,6)`、FN+`WB_KC_2G4=(1,5)`、FN+PAIR 等 | 日志 `[key] ignored: usb active`；模式不变；HID 仍走 USB |
 | USB-03 | M2 | USB 在位时写 `vbus_ctrl=0b10`（强制 VBUS 缺失） | ≤约 50 ms 内 H2 出现 `[usb] active vbus gone`；固件视为主机丢失并回落无线（HID 观测转到 Dongle/BLE）；确认键注入走无线路径 |
 | USB-04 | M2 | 紧接着执行 DAPLink 复位（恢复真实 VBUS/重新枚举），重新打开 USB HID | 启动后重新枚举 USB，日志 `[boot] ... usb=1`（或 `host back`），USB 优先恢复，按键回到 USB HID |
-| USB-05 | M2 | 无线模式（USB 未连接或 VBUS 缺失）下按 FN+`WB_KC_BLE`/`WB_KC_2G4`/`WB_PAIR` | 按键不被屏蔽，日志出现模式切换/配对事件；无线 HID 链路建立或按预期切换槽位 |
+| USB-05 | M2 | 无线模式（USB 未连接或 VBUS 缺失）下长按 FN+`WB_KC_BLE`/`WB_KC_2G4`/`WB_PAIR` 3s | 按键不被屏蔽，日志出现模式切换/配对事件；无线 HID 链路建立或按预期切换槽位 |
 | USB-06 | M2 | 真实 USB 热插拔：使用外部可控 USB 开关（若有）或人工插拔（无人值守默认 SKIP，记录环境原因） | 真实拔出→无线回落；重新插入→重新枚举恢复 USB。无外部开关时仅作为手工/可选用例 |
 | USB-07 | M2 | 主机挂起（PC 睡眠/USB 端口 suspend）后的挂起循环与恢复：需要可编程主机挂起或外部开关，默认 SKIP | 挂起期间进入 `[pwr] usb suspend`，VBUS 丢失时退出挂起回落无线，恢复后回 USB。无外部控制时仅记录为限制 |
 
@@ -299,14 +299,14 @@ python -m selftest.runner --profile trimode --suite all \
 
 | ID | 模式 | 步骤 | 预期/断言 |
 |---|---|---|---|
-| WL-01 | M2 | 使 USB 不在位（默认或 `vbus_ctrl=0b10`），按 FN+`WB_KC_2G4=(1,5)`（或 BLE），等待链路 | H2 日志 `[key] mode 2G4`/`[wl] mode -> ...`、`[wl] link up`；Dongle HID 路径可用 |
+| WL-01 | M2 | 使 USB 不在位（默认或 `vbus_ctrl=0b10`），长按 FN+`WB_KC_2G4=(1,5)` 3s（或 BLE），等待链路 | H2 日志 `[key] mode 2G4`/`[wl] mode -> ...`、`[wl] link up`；Dongle HID 路径可用 |
 | WL-02 | M2 | 2.4G 链路建立后，执行 KEY-01 的抽样键位（全部 61 键或 ≥10 键） | Dongle `3A27:FFC0` 收到期望 HID 报告；延迟在阈值内 |
 | WL-03 | M2 | 邮件设置 6–12 键并发（无线 NKRO） | 无线 HID 报告含全部键；释放全部清零 |
 | WL-04 | M2 | 无线模式下检查 `battery`/状态上报（BAT-01 抽样）与充电事件 | 模组/链路状态日志与电量事件正常；无异常断链 |
 | WL-05 | M1 | 键盘 USB 线接 PC 或充电器，复位 `selftest_wireless` | 启动日志 `[boot] ... usb=0 vbus=0`；`gh60_usb_present()` 恒 false；HID 走无线（Dongle/BLE），不走 USB 设备 |
 | WL-06 | M1 | 在 M1 下执行 KEY 抽样、FN 键（含 `WB_KC_USB` 观察被忽略逻辑）、电量/充电/睡眠唤醒用例 | 键值与无线链路正常；USB 模式键不生效（日志保持 `[key] ignored: usb needed?` / 固件逻辑按无线运行）；实际 USB 连接不干扰无线 |
 | WL-07 | M1/M2 | BLE 专项（需预先系统配对并连接）：`WB_KC_BLE`、HID 键注入、BLE BAS 电量通知/log | 仅当 `--allow-ble` 且系统已连接时执行；否则 SKIP（自动配对 Windows BLE 不可靠） |
-| WL-08 | M2 | 模块复位/失联恢复：FN+`WB_RESET=(3,11)`，等待重连；或失联 30 s 恢复（慢测可选） | 日志出现 `[key] module reset`/`[wl] module recovered`，链路重新建立，HID 恢复 |
+| WL-08 | M2 | 模块失联 30 s 自动恢复（慢测可选）；`WB_RESET` 键已移除，不再提供手动复位键 | 日志出现 `[wl] module recovered`，链路重新建立，HID 恢复 |
 
 > 2.4G 配对/解绑需真实 Dongle 与键盘既有绑定；若需重配对，作为环境准备步骤人工完成（FN+P 发起配对窗口，Dongle 侧按配对流程），不纳入无人值守自动配对。
 

@@ -1,0 +1,161 @@
+{
+  "case": "B8_multichannel",
+  "pass": true,
+  "checks": [
+    {
+      "label": "起始通道1已配对并连接",
+      "pass": true,
+      "detail": "last=True"
+    },
+    {
+      "label": "长按FN+W切到BLE通道2",
+      "pass": true,
+      "detail": "state={'mode': 1, 'link': 0, 'intent': 1, 'profile': 2, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 1, 'preferred_profile': 2, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 1, 'batt_pct': 255, 'status_led_key': 5}"
+    },
+    {
+      "label": "切通道不误触发配对(未进入intent=2)",
+      "pass": true,
+      "detail": "{'mode': 1, 'link': 0, 'intent': 1, 'profile': 2, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 1, 'preferred_profile': 2, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 1, 'batt_pct': 255, 'status_led_key': 5}"
+    },
+    {
+      "label": "通道2未配对处于普通回连态",
+      "pass": true,
+      "detail": "{'mode': 1, 'link': 0, 'intent': 1, 'profile': 2, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 1, 'preferred_profile': 2, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 1, 'batt_pct': 255, 'status_led_key': 5}"
+    },
+    {
+      "label": "通道2未配对时无可发现广播",
+      "pass": true,
+      "detail": "[]"
+    },
+    {
+      "label": "切到通道2后通道1(已配对)断开但不被删除",
+      "pass": true,
+      "detail": "{'exists': True, 'name': 'GH60-98F0FF-BT1', 'paired': True, 'connected': 0}"
+    },
+    {
+      "label": "通道2长按FN+P进入配对(intent=2)",
+      "pass": true,
+      "detail": "t0=1798478372.9338465"
+    },
+    {
+      "label": "通道2可发现广播含-BT2+0x1812",
+      "pass": true,
+      "detail": "[{'addr': 'C0:11:12:6A:F6:71', 'name': 'GH60-98F0FF-BT2', 'svcs': ['00001812-0000-1000-8000-00805f9b34fb'], 'mfg': {'6': '030080'}, 'rssi': -55}]"
+    },
+    {
+      "label": "通道2点击前PC未自动连接",
+      "pass": true,
+      "detail": "{'exists': True, 'name': 'GH60-98F0FF-BT2', 'paired': False, 'connected': 0}"
+    },
+    {
+      "label": "通道2UIA找到并点击-BT2",
+      "pass": true,
+      "detail": " GH60-98F0FF-BT2: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、\nITEM GH60-98F0FF-BT2: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、\nCLICK 1458,346\n--- dialog texts after click ---\n[Text] 你的设备已准备就绪!\n[Text] GH60-98F0FF-BT2\n[Text] 已连接\n"
+    },
+    {
+      "label": "通道2UIA提示已连接/已准备就绪",
+      "pass": true,
+      "detail": " GH60-98F0FF-BT2: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、\nITEM GH60-98F0FF-BT2: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、\nCLICK 1458,346\n--- dialog texts after click ---\n[Text] 你的设备已准备就绪!\n[Text] GH60-98F0FF-BT2\n[Text] 已连接\n"
+    },
+    {
+      "label": "通道2配对成功并连接",
+      "pass": true,
+      "detail": "elapsed=0.1s last=True"
+    },
+    {
+      "label": "通道2配对成功",
+      "pass": true,
+      "detail": "C0:11:12:6A:F6:71"
+    },
+    {
+      "label": "切回通道1后自动回连(无需配对)",
+      "pass": true,
+      "detail": "elapsed=0.1s state={'mode': 1, 'link': 1, 'intent': 0, 'profile': 1, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 1, 'preferred_profile': 1, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 1, 'batt_pct': 255, 'status_led_key': 4} last=True"
+    },
+    {
+      "label": "通道2绑定保留且当前未连接",
+      "pass": true,
+      "detail": "{'C018116AF671': {'exists': True, 'name': 'GH60-98F0FF-BT1', 'paired': True, 'connected': 1}, 'C011126AF671': {'exists': True, 'name': 'GH60-98F0FF-BT2', 'paired': True, 'connected': 0}}"
+    },
+    {
+      "label": "删除电脑端通道1蓝牙绑定",
+      "pass": true,
+      "detail": "{'found': True, 'before': True, 'status': 0}"
+    },
+    {
+      "label": "通道1解配后断开且不自动回连",
+      "pass": true,
+      "detail": "elapsed=0.1s state={'mode': 1, 'link': 0, 'intent': 1, 'profile': 1, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 1, 'preferred_profile': 1, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 1, 'batt_pct': 255, 'status_led_key': 5}"
+    },
+    {
+      "label": "通道1解配后不出现可发现广播",
+      "pass": true,
+      "detail": "[]"
+    },
+    {
+      "label": "删除通道1绑定未清空通道2(PC侧仍配对)",
+      "pass": true,
+      "detail": "{'C011126AF671': {'exists': True, 'name': 'GH60-98F0FF-BT2', 'paired': True, 'connected': 0}}"
+    },
+    {
+      "label": "切到通道2仍自动回连(其它通道绑定未被清空)",
+      "pass": true,
+      "detail": "elapsed=0.1s state={'mode': 1, 'link': 1, 'intent': 0, 'profile': 2, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 1, 'preferred_profile': 2, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 1, 'batt_pct': 255, 'status_led_key': 4} last=True"
+    },
+    {
+      "label": "切回通道1为未连接普通态(等待重新配对)",
+      "pass": true,
+      "detail": "{'mode': 1, 'link': 0, 'intent': 1, 'profile': 1, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 1, 'preferred_profile': 1, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 1, 'batt_pct': 255, 'status_led_key': 5}"
+    },
+    {
+      "label": "通道1长按FN+P进入配对(intent=2)",
+      "pass": true,
+      "detail": "t0=1798478432.565025"
+    },
+    {
+      "label": "通道1可发现广播含-BT1+0x1812",
+      "pass": true,
+      "detail": "[{'addr': 'C0:19:11:6A:F6:71', 'name': 'GH60-98F0FF-BT1', 'svcs': ['00001812-0000-1000-8000-00805f9b34fb'], 'mfg': {'6': '030080'}, 'rssi': -55}]"
+    },
+    {
+      "label": "通道1点击前PC未自动连接",
+      "pass": true,
+      "detail": "{'exists': True, 'name': 'GH60-98F0FF-BT1', 'paired': False, 'connected': 0}"
+    },
+    {
+      "label": "通道1UIA找到并点击-BT1",
+      "pass": true,
+      "detail": " GH60-98F0FF-BT1: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、\nITEM GH60-98F0FF-BT1: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、\nCLICK 1458,406\n--- dialog texts after click ---\n[Text] 你的设备已准备就绪!\n[Text] GH60-98F0FF-BT1\n[Text] 已连接\n"
+    },
+    {
+      "label": "通道1UIA提示已连接/已准备就绪",
+      "pass": true,
+      "detail": " GH60-98F0FF-BT1: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、\nITEM GH60-98F0FF-BT1: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、\nCLICK 1458,406\n--- dialog texts after click ---\n[Text] 你的设备已准备就绪!\n[Text] GH60-98F0FF-BT1\n[Text] 已连接\n"
+    },
+    {
+      "label": "通道1配对成功并连接",
+      "pass": true,
+      "detail": "elapsed=0.1s last=True"
+    },
+    {
+      "label": "通道1重新配对成功",
+      "pass": true,
+      "detail": "old=C0:18:11:6A:F6:71 new=C0:19:11:6A:F6:71"
+    },
+    {
+      "label": "通道1新配对生效且通道2仍保持配对",
+      "pass": true,
+      "detail": "{'C018116AF671': {'exists': True, 'name': 'GH60-98F0FF-BT1', 'paired': False, 'connected': 0}, 'C011126AF671': {'exists': True, 'name': 'GH60-98F0FF-BT2', 'paired': True, 'connected': 0}, 'C019116AF671': {'exists': True, 'name': 'GH60-98F0FF-BT1', 'paired': True, 'connected': 1}}"
+    }
+  ],
+  "notes": [
+    "ch2-unpaired scan=[{\"addr\": \"C0:10:12:6A:F6:71\", \"name\": \"\", \"svcs\": [], \"mfg\": {\"6\": \"030080\"}, \"rssi\": -55}, {\"addr\": \"C0:88:40:BF:41:63\", \"name\": \"midea\", \"svcs\": [], \"mfg\": {\"1704\": \"013232303133303439414332363735\"}, \"rssi\": -98}]",
+    "scan(profile2)=[{\"addr\": \"C0:11:12:6A:F6:71\", \"name\": \"GH60-98F0FF-BT2\", \"svcs\": [\"00001812-0000-1000-8000-00805f9b34fb\"], \"mfg\": {\"6\": \"030080\"}, \"rssi\": -55}, {\"addr\": \"C0:88:40:BF:41:63\", \"name\": \"midea\", \"svcs\": [], \"mfg\": {\"1704\": \"013232303133303439414332363735\"}, \"rssi\": -100}]",
+    "UIA(profile2)=﻿SETTINGS 设置 | NORMALIZE FAIL | CLOSED OLD DIALOG | ADD BUTTON True | DIALOG  | BT BUTTON True | SHOWALL True | CANDIDATES GH60-98F0FF-BT2: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、 | ITEM GH60-98F0FF-BT2: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、 | CLICK 1458,346 | --- dialog texts after click --- | [Text] 你的设备已准备就绪! | [Text] GH60-98F0FF-BT2 | [Text] 已连接 | ",
+    "unpair ch1 -> {'found': True, 'before': True, 'status': 0}",
+    "scan(profile1)=[{\"addr\": \"C0:19:11:6A:F6:71\", \"name\": \"GH60-98F0FF-BT1\", \"svcs\": [\"00001812-0000-1000-8000-00805f9b34fb\"], \"mfg\": {\"6\": \"030080\"}, \"rssi\": -55}]",
+    "UIA(profile1)=﻿SETTINGS 设置 | NORMALIZE FAIL | CLOSED OLD DIALOG | ADD BUTTON True | DIALOG  | BT BUTTON True | SHOWALL True | CANDIDATES 未知设备: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、 || GH60-98F0FF-BT1: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、 | ITEM GH60-98F0FF-BT1: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、 | CLICK 1458,406 | --- dialog texts after click --- | [Text] 你的设备已准备就绪! | [Text] GH60-98F0FF-BT1 | [Text] 已连接 | ",
+    "H2=[506320] [key] hold start\r\n[509320] [key] profile 2\r\n[509335] [wl] profile -> 2\r\n[509814] [wl] link up\r\n[510696] [key] hold start\r\n[513696] [key] profile 1\r\n[513715] [wl] profile -> 1\r\n[513893] [wl] link down\r\n[516478] [key] hold start\r\n[519478] [key] pair\r\n[542770] [wl] link up\r\n"
+  ],
+  "ts": 1798478468.6937983
+}

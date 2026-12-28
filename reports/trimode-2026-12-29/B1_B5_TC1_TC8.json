@@ -1,0 +1,47 @@
+{
+  "case": "B1_B5_TC1_TC8",
+  "pass": true,
+  "checks": [
+    {
+      "label": "键盘处于BLE普通回连态(非配对)",
+      "pass": true,
+      "detail": "mode=1 intent=1 link=0"
+    },
+    {
+      "label": "LED为未连接蓝色慢闪",
+      "pass": true,
+      "detail": "transitions=3 segs=[(0.007, (False, False, True)), (0.109, (False, False, False)), (0.616, (False, False, True)), (1.12, (False, False, False))]"
+    },
+    {
+      "label": "蓝牙扫描无可发现GH60/无0x1812服务",
+      "pass": true,
+      "detail": "named=[]"
+    },
+    {
+      "label": "Windows已配对列表无GH60",
+      "pass": true,
+      "detail": "paired={}"
+    },
+    {
+      "label": "Windows无自动连接",
+      "pass": true,
+      "detail": "connected={}"
+    },
+    {
+      "label": "系统无GH60 HID/BTHLE设备",
+      "pass": true,
+      "detail": "pnp=[]"
+    },
+    {
+      "label": "H2无link up事件",
+      "pass": true,
+      "detail": "tail='boot] GH60 name=GH60-98F0FF mode=1 profile=1 usb=1 vbus=0 mac=0\\r\\n[32] [test] mode=2\\r\\n[33] [pwr] usb suspend\\r\\n[70] [pwr] usb resume\\r\\n[375] [wl] ready\\r\\n[1508] [usb] active vbus gone\\r\\n[1779] [wl] ready\\r\\n'"
+    }
+  ],
+  "notes": [
+    "state={'mode': 1, 'link': 0, 'intent': 1, 'profile': 1, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 1, 'preferred_profile': 1, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 0, 'batt_pct': 255, 'status_led_key': 5}",
+    "scan=[{\"addr\": \"C0:15:11:6A:F6:71\", \"name\": \"\", \"svcs\": [], \"mfg\": {\"6\": \"030080\"}, \"rssi\": -55}, {\"addr\": \"C0:88:40:BF:41:63\", \"name\": \"midea\", \"svcs\": [], \"mfg\": {\"1704\": \"013232303133303439414332363735\"}, \"rssi\": -100}]",
+    "H2=[32] [boot] GH60 name=GH60-98F0FF mode=1 profile=1 usb=1 vbus=0 mac=0\r\n[32] [test] mode=2\r\n[33] [pwr] usb suspend\r\n[70] [pwr] usb resume\r\n[375] [wl] ready\r\n[1508] [usb] active vbus gone\r\n[1779] [wl] ready\r\n"
+  ],
+  "ts": 1798477654.1338453
+}

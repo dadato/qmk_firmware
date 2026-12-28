@@ -1,0 +1,58 @@
+{
+  "suite": "sleep",
+  "elf": ".build\\sk32_gh60_selftest_trimode.elf",
+  "probe": null,
+  "expected_mode": "auto",
+  "time": "2026-12-28 19:18:44",
+  "evidence": {
+    "mailbox_addr": "0x20002570",
+    "firmware_mode": 2,
+    "calibration": 983,
+    "hid": "3A27:60A0",
+    "port": "COM12"
+  },
+  "metrics": {},
+  "cases": [
+    {
+      "id": "ENV-01",
+      "status": "PASS",
+      "detail": "mode=2, mailbox=0x20002570, cal=983",
+      "duration_s": 0.037
+    },
+    {
+      "id": "PWR-01",
+      "status": "PASS",
+      "detail": "locked at 3000mV -> [pwr] sleep observed",
+      "duration_s": 4.207
+    },
+    {
+      "id": "PWR-02",
+      "status": "PASS",
+      "detail": "charge override -> [pwr] wake + lock clear + USB HID key OK",
+      "duration_s": 1.774
+    },
+    {
+      "id": "PWR-03",
+      "status": "PASS",
+      "detail": "vbus override -> [pwr] wake + lock clear + USB HID key OK",
+      "duration_s": 3.987
+    },
+    {
+      "id": "PWR-04",
+      "status": "PASS",
+      "detail": "3700mV recovery -> [pwr] wake + lock clear + USB HID key OK",
+      "duration_s": 7.084
+    },
+    {
+      "id": "PWR-05",
+      "status": "SKIP",
+      "detail": "PWR-05 空闲 60s/深睡超时路径为慢测/可选，本轮未执行",
+      "duration_s": 0.0
+    }
+  ],
+  "summary": {
+    "pass": 5,
+    "fail": 0,
+    "skip": 1
+  }
+}

@@ -1,0 +1,91 @@
+{
+  "case": "G1_G2_TC6_24g_daily_independent",
+  "pass": true,
+  "checks": [
+    {
+      "label": "起始BLE已连接(用于切换前状态)",
+      "pass": true,
+      "detail": "{'mode': 1, 'link': 1, 'intent': 0, 'profile': 2, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 1, 'preferred_profile': 2, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 1, 'batt_pct': 255, 'status_led_key': 4}"
+    },
+    {
+      "label": "关闭PC蓝牙适配器",
+      "pass": true,
+      "detail": "[{'name': '蓝牙', 'state': 2, 'status': 1}]"
+    },
+    {
+      "label": "BLE链路随PC蓝牙关闭断开",
+      "pass": true,
+      "detail": "elapsed=0.4s state={'mode': 1, 'link': 0, 'intent': 1, 'profile': 2, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 1, 'preferred_profile': 2, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 1, 'batt_pct': 255, 'status_led_key': 5}"
+    },
+    {
+      "label": "切到2.4G后自动连接接收器(mode=2,link=1)",
+      "pass": true,
+      "detail": "elapsed=0.1s saw_mode2=False state={'mode': 3, 'link': 1, 'intent': 0, 'profile': 2, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 2, 'preferred_profile': 2, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 1, 'batt_pct': 255, 'status_led_key': 7}"
+    },
+    {
+      "label": "2.4G已连接绿色常亮",
+      "pass": true,
+      "detail": "[(0.006, (False, True, False))]"
+    },
+    {
+      "label": "H2记录mode->2与link up且无0x07",
+      "pass": true,
+      "detail": "[60320] [key] hold start\r\n[63320] [key] mode 2G4\r\n[64143] [wl] mode -> 2\r\n[64300] [wl] link up\r\n"
+    },
+    {
+      "label": "PC蓝牙关闭时2.4G Dongle HID按键正常",
+      "pass": true,
+      "detail": "watching 3A27:FFC0 for 3.0s ...\n[668241.540] boot usages={0x29}\n[668241.610] boot usages={}\n"
+    },
+    {
+      "label": "重新开启PC蓝牙",
+      "pass": true,
+      "detail": "[{'name': '蓝牙', 'state': 1, 'status': 1}]"
+    },
+    {
+      "label": "开启PC蓝牙后2.4G链路保持",
+      "pass": true,
+      "detail": "{'mode': 3, 'link': 1, 'intent': 0, 'profile': 2, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 2, 'preferred_profile': 2, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 1, 'batt_pct': 255, 'status_led_key': 7}"
+    },
+    {
+      "label": "2.4G设备不出现在蓝牙可发现列表(无GH60名/无0x1812)",
+      "pass": true,
+      "detail": "[]"
+    },
+    {
+      "label": "PC端GH60蓝牙配对记录已删除",
+      "pass": true,
+      "detail": "{}"
+    },
+    {
+      "label": "删除PC蓝牙绑定后2.4G状态不变(仍连接)",
+      "pass": true,
+      "detail": "{'mode': 3, 'link': 1, 'intent': 0, 'profile': 2, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 2, 'preferred_profile': 2, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 1, 'batt_pct': 255, 'status_led_key': 7}"
+    },
+    {
+      "label": "无需重新对码2.4G HID仍正常",
+      "pass": true,
+      "detail": "watching 3A27:FFC0 for 3.0s ...\n[668255.847] boot usages={0x29}\n[668255.916] boot usages={}\n"
+    },
+    {
+      "label": "删除蓝牙绑定后2.4G仍不进入蓝牙扫描列表",
+      "pass": true,
+      "detail": "[]"
+    },
+    {
+      "label": "删除蓝牙绑定未引起2.4G断链/0x07",
+      "pass": true,
+      "detail": "[60320] [key] hold start\r\n[63320] [key] mode 2G4\r\n[64143] [wl] mode -> 2\r\n[64300] [wl] link up\r\n"
+    }
+  ],
+  "notes": [
+    "HID monitor(2.4G BT off)='watching 3A27:FFC0 for 3.0s ...\\n[668241.540] boot usages={0x29}\\n[668241.610] boot usages={}'",
+    "2.4G模式BLE扫描=[{\"addr\": \"C0:88:40:BF:41:63\", \"name\": \"midea\", \"svcs\": [], \"mfg\": {\"1704\": \"013232303133303439414332363735\"}, \"rssi\": -99}]",
+    "待删除的PC蓝牙配对=['C0:12:12:6A:F6:71']",
+    "unpair C0:12:12:6A:F6:71 -> {'found': True, 'before': True, 'status': 0}",
+    "HID monitor(2.4G after BT unpair)='watching 3A27:FFC0 for 3.0s ...\\n[668255.847] boot usages={0x29}\\n[668255.916] boot usages={}'",
+    "PNP_GH60=[]",
+    "G4/G5说明：仅单只接收器、单台PC，更换2.4G接收器/换电脑需实机插拔人工验证；本用例验证接收器绑定独立于电脑蓝牙。"
+  ],
+  "ts": 1798478913.9240232
+}
