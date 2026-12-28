@@ -4,7 +4,7 @@
 > 本文其余问题已修复并随三仓库提交。主要行为变更：芯片确认为 128KB Flash/10KB SRAM；
 > 默认 `SK32_BOOT=iap`（11KB Boot @0x08002C00/115KB），同时支持 `dfu16` 与 `noboot`；
 > STANDBY 不再断链（仅灭灯），30min 才深睡；USB 在位屏蔽包括配对在内的全部无线键；
-> 无线统一身份 3A27:FFC0；FN+N 仅清当前槽/Dongle，长按清全部；RGB 布局收敛 61 灯；
+> 三路统一身份 3A27:FFC0（USB/BLE/2.4G）；FN+N 仅清当前槽/Dongle，长按清全部；RGB 布局收敛 61 灯；
 > 日志默认关闭（`GH60_LOG_ENABLE=yes` 开启）。最新规格以 `readme.md` 与代码为准。
 >
 > 核查日期：2026-12-27
@@ -45,7 +45,7 @@
 
 | 功能 | 引脚 | 方向/说明 |
 |---|---|---|
-| USB D+/D- | PA12 / PA11 | USB Full-Speed，VID/PID `0x3A27:0x60A0`，bcdDevice 0.0.1 |
+| USB D+/D- | PA12 / PA11 | USB Full-Speed，VID/PID `0x3A27:0xFFC0`（与 BLE/2.4G 统一），bcdDevice 0.0.1 |
 | 模组 UART | PA0=TX / PA1=RX（USART1 AF10，921600 8N1） | 接模组 PD6=RX / PD7=TX（经 1kΩ 串联） |
 | 日志 UART | PD5（USART2_TX AF11，921600 8N1，仅 TX，H2 测试点） | 常驻开启，`[ms] ...` 文本 |
 | 模组供电使能 RF_EN | PC2 | 高 = 给模组供电（经 Q3/Q2/U3 得 +3.3V）；低 = 硬断电 |
@@ -253,7 +253,7 @@
 
 ## 12. VIA / RAW HID 规格
 
-- `keymaps/via`：`VIA_ENABLE=yes` → `DYNAMIC_KEYMAP_ENABLE`、`RAW_ENABLE`、`BOOTMAGIC`；4 层；无内置 VIA keyboard definition（`via.json` 缺失），需要外部分发；有线 USB 身份 `0x3A27:0x60A0`，无线（BLE 模块 DIS / 2.4G 接收器）为 `0x3A27:0xFFC0`。
+- `keymaps/via`：`VIA_ENABLE=yes` → `DYNAMIC_KEYMAP_ENABLE`、`RAW_ENABLE`、`BOOTMAGIC`；4 层；无内置 VIA keyboard definition（`via.json` 缺失），需要外部分发；有线 USB、BLE 模块 DIS 与 2.4G 接收器三路统一为 `0x3A27:0xFFC0`，共用一份 VIA 键盘定义。
 - RAW 通路：
   - 有线：QMK 标准 `raw_hid_receive()`（USB RAW HID）。
   - 无线：客户端 `wb_host_raw_receive()` 临时切换 host 驱动后调 `raw_hid_receive()`；模块用 `0x27 RAW`(32B) ↔ Dongle EP3 ↔ PC。

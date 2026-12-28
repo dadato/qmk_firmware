@@ -44,8 +44,8 @@
 
 | 链路 | VID:PID | 观测方式 |
 |---|---|---|
-| GH60 有线 USB | `0x3A27:0x60A0` | `hidapi` 读 HID 输入报告 |
-| 2.4G Dongle | `0x3A27:0xFFC0` | `hidapi` 读 HID 输入报告 |
+| GH60 有线 USB | `0x3A27:0xFFC0` | `hidapi` 读 HID 输入报告（与无线统一身份） |
+| 2.4G Dongle | `0x3A27:0xFFC0` | `hidapi` 读 HID 输入报告（有线与 Dongle 同时在线时按接口/路径区分） |
 | BLE | 预配对后系统 HID 设备 | `hidapi` 枚举或系统键盘事件观测（需预先人工配对） |
 | H2 日志 | USB-TTL COM 口 | `pyserial` 按行读取，匹配 `[ms] ...` |
 
@@ -179,7 +179,7 @@ filtered = (3*filtered + voltage) / 4      (EMA，采样周期 1 s)
 
 - **STOP 深睡期间 SWD 掉线/超时**：`sk32_lowpower_stop_enter()` 已写 `DBGMCU->CR |= DBG_STOP`，CPU 每 10 ms 由 TIM6 唤醒一次；SWD 写失败时脚本按 20–50 ms 间隔重试，连续失败则重新打开 DAPLink 会话；H2 UART 在 STOP 期间可能停发属正常，靠唤醒后的日志判定。
 - **DAPLink/探针卡死**：先结束占用进程（`openocd.exe` 等），重新枚举/重插 DAPLink，再重连；记录环境错误并尝试恢复，超过重试上限退出码 2。
-- **HID 设备消失/重枚举**：USB 模式切回无线后设备 VID/PID 会变化（`3A27:60A0` ↔ `3A27:FFC0` 或 BLE），`hidlink` 按当前用例期望的 VID/PID 重新打开，必要时轮询等待 ≤5 s。
+- **HID 设备消失/重枚举**：USB 模式切回无线后 HID 路径/接口会变化（三路统一 `3A27:FFC0`，USB 与 Dongle 同时在线时按接口/路径区分），`hidlink` 按当前用例期望的 HID 接口重新打开，必要时轮询等待 ≤5 s。
 - **日志行丢弃**：不要求逐行完整；关键状态使用“重复检查 + 超时”或 HID 结果断言。
 - **EEPROM 变更**：VIA/清空用例会改变 EEPROM（当前逻辑 768 B，450+150 B 动态键位），测试前记录/或接受恢复默认；建议把会改 EEPROM 的用例放在套件末尾并统一清理。
 
@@ -188,7 +188,7 @@ filtered = (3*filtered + voltage) / 4      (EMA，采样周期 1 s)
 ```text
 python -m selftest.runner --profile trimode --suite all \
   --elf .build/sk32_gh60_selftest_trimode.elf \
-  --port COMx --hid 3A27:60A0 --dongle 3A27:FFC0 \
+  --port COMx --hid 3A27:FFC0 --dongle 3A27:FFC0 \
   --report reports/trimode-YYYYmmdd-HHMMSS.json --junit reports/...xml
 ```
 
@@ -281,11 +281,11 @@ python -m selftest.runner --profile trimode --suite all \
 
 ### 4.7 USB 与三模切换逻辑（MODE=2）
 
-**前置**：键盘 USB 线接测试 PC，系统已枚举 `3A27:60A0`；2.4G Dongle 已预先与键盘配对并插在 PC 上。
+**前置**：键盘 USB 线接测试 PC，系统已枚举 `3A27:FFC0`；2.4G Dongle 已预先与键盘配对并插在 PC 上（与 USB 同 VID/PID，按接口/路径区分）。
 
 | ID | 模式 | 步骤 | 预期/断言 |
 |---|---|---|---|
-| USB-01 | M2 | 保持真实 USB 连接，复位后等待日志/HID | 启动日志 `[boot] ... usb=1`（或枚举完成后进入 USB）；HID 走 `3A27:60A0`；按键注入经 USB HID 上报 |
+| USB-01 | M2 | 保持真实 USB 连接，复位后等待日志/HID | 启动日志 `[boot] ... usb=1`（或枚举完成后进入 USB）；HID 走 USB 接口 `3A27:FFC0`；按键注入经 USB HID 上报 |
 | USB-02 | M2 | USB 在位时按 FN+`WB_KC_BLE=(1,6)`、FN+`WB_KC_2G4=(1,5)`、FN+PAIR 等 | 日志 `[key] ignored: usb active`；模式不变；HID 仍走 USB |
 | USB-03 | M2 | USB 在位时写 `vbus_ctrl=0b10`（强制 VBUS 缺失） | ≤约 50 ms 内 H2 出现 `[usb] active vbus gone`；固件视为主机丢失并回落无线（HID 观测转到 Dongle/BLE）；确认键注入走无线路径 |
 | USB-04 | M2 | 紧接着执行 DAPLink 复位（恢复真实 VBUS/重新枚举），重新打开 USB HID | 启动后重新枚举 USB，日志 `[boot] ... usb=1`（或 `host back`），USB 优先恢复，按键回到 USB HID |

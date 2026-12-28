@@ -1,7 +1,7 @@
 {
-  "name": "GH60 Trimode USB",
+  "name": "GH60 Trimode",
   "vendorId": "0x3A27",
-  "productId": "0x60A0",
+  "productId": "0xFFC0",
   "matrix": {
     "rows": 5,
     "cols": 15

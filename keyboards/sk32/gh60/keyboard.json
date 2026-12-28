@@ -77,7 +77,7 @@
     "url": "https://github.com/dadato/qmk_firmware/tree/feat/sk32",
     "usb": {
         "device_version": "0.0.1",
-        "pid": "0x60A0",
+        "pid": "0xFFC0",
         "vid": "0x3A27"
     },
     "community_layouts": ["60_ansi"],
