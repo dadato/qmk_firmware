@@ -12,6 +12,7 @@
 #include "wb_host.h"
 #include "wb_session.h"
 #include "gh60_log.h"
+#include "gh60_test.h"
 
 #define PA0 PAL_LINE(GPIOA, 0)
 #define PA1 PAL_LINE(GPIOA, 1)
@@ -101,11 +102,15 @@ void gh60_apply_host_os_layout(void) {
 static bool     s_usb_host_lost;
 static bool     s_usb_suspending;
 static uint32_t s_usb_suspend_passes;
-static bool s_vbus_missing;
+#if !(GH60_TEST_ACTIVE && defined(GH60_TEST_MODE) && (GH60_TEST_MODE == GH60_TEST_MODE_WIRELESS))
+/* 无线测试模式下 gh60_usb_present() 恒返回 false，这两个去抖变量不使用 */
+static bool     s_vbus_missing;
 static uint32_t s_vbus_missing_at;
+#endif
 static bool s_usb_reenumerated;
 
 static bool gh60_vbus_present(void);
+static bool gh60_charge_present(void);
 
 void notify_usb_device_state_change_kb(struct usb_device_state state) {
     static usb_configure_state_t previous = USB_DEVICE_STATE_NO_INIT;
@@ -121,10 +126,25 @@ void notify_usb_device_state_change_kb(struct usb_device_state state) {
 
 /* PC1 接 USB_CHECK 网络（VBUS 分压），高电平 = USB 供电在位 */
 static bool gh60_vbus_present(void) {
-    return palReadLine(PC1) == PAL_HIGH;
+#if GH60_TEST_ACTIVE && defined(GH60_TEST_MODE) && (GH60_TEST_MODE == GH60_TEST_MODE_WIRELESS)
+    /* 无线测试模式：逻辑上默认 USB 未连接，忽略真实 VBUS 分压 */
+    bool present = false;
+#else
+    bool present = (palReadLine(PC1) == PAL_HIGH);
+#endif
+#if GH60_TEST_ACTIVE
+    if (gh60_test_mb.magic == GH60_TEST_MAGIC && (gh60_test_mb.vbus_ctrl & GH60_TEST_IO_OVERRIDE) != 0U) {
+        present = (gh60_test_mb.vbus_ctrl & GH60_TEST_IO_VALUE) != 0U;
+    }
+#endif
+    return present;
 }
 
 static bool gh60_usb_present(void) {
+#if GH60_TEST_ACTIVE && defined(GH60_TEST_MODE) && (GH60_TEST_MODE == GH60_TEST_MODE_WIRELESS)
+    /* 无线测试模式：USB 一律视为不在位，走无线主机驱动并跳过 USB 挂起/优先路径 */
+    return false;
+#else
     if (USBD1.state == USB_ACTIVE) {
         if (!gh60_vbus_present()) {
             if (!s_vbus_missing) {
@@ -153,6 +173,7 @@ static bool gh60_usb_present(void) {
         return false;
     }
     return USBD1.state == USB_SUSPENDED;
+#endif
 }
 
 /* 无线模式空闲 60s 后关灯；USB 有线模式不做定时无动作熄灭，保持常亮 */
@@ -274,16 +295,35 @@ bool suspend_exit_condition(void) {
 }
 
 static bool battery_sample(uint16_t *mv, uint8_t *pct, bool *charging) {
-    *charging = !palReadLine(PB6);
+    *charging = gh60_charge_present();
     if (*charging || gh60_vbus_present()) {
         battery_locked = false;
         critical_samples = recovery_samples = 0;
     }
-    int16_t raw = analogReadPin(PC0);
-    adcSK32EnableVREF(&ADCD1);
-    wait_us(20);
-    int16_t reference = adc_read(TO_MUX(17, 0));
-    adcSK32DisableVREF(&ADCD1);
+#if GH60_TEST_ACTIVE
+    const bool test_mb_ok = (gh60_test_mb.magic == GH60_TEST_MAGIC);
+#endif
+    int16_t raw;
+#if GH60_TEST_ACTIVE
+    if (test_mb_ok && (gh60_test_mb.adc_ctrl & GH60_TEST_ADC_BATTERY) != 0U) {
+        raw = (int16_t)gh60_test_mb.battery_raw;
+    } else
+#endif
+    {
+        raw = analogReadPin(PC0);
+    }
+    int16_t reference;
+#if GH60_TEST_ACTIVE
+    if (test_mb_ok && (gh60_test_mb.adc_ctrl & GH60_TEST_ADC_VREF) != 0U) {
+        reference = (int16_t)gh60_test_mb.vref_raw;
+    } else
+#endif
+    {
+        adcSK32EnableVREF(&ADCD1);
+        wait_us(20);
+        reference = adc_read(TO_MUX(17, 0));
+        adcSK32DisableVREF(&ADCD1);
+    }
     uint16_t calibration = *(const uint16_t *)0x1FFFF7BA;
     if (raw <= 0 || reference <= 0 || calibration == 0 || calibration > 4095) {
         return false;
@@ -396,7 +436,13 @@ static void status_led_update(const wb_kbd_snapshot_t *state) {
 }
 
 static bool gh60_charge_present(void) {
-    return palReadLine(PB6) == PAL_LOW;
+    bool charging = (palReadLine(PB6) == PAL_LOW);
+#if GH60_TEST_ACTIVE
+    if (gh60_test_mb.magic == GH60_TEST_MAGIC && (gh60_test_mb.charge_ctrl & GH60_TEST_IO_OVERRIDE) != 0U) {
+        charging = (gh60_test_mb.charge_ctrl & GH60_TEST_IO_VALUE) != 0U;
+    }
+#endif
+    return charging;
 }
 
 static uint32_t idle_elapsed(void) {
@@ -548,6 +594,9 @@ void keyboard_post_init_kb(void) {
     wdgStart(&WDGD1, &watchdog_config);
     gh60_apply_host_os_layout();
     gh60_logf("[boot] GH60 name=%s mode=%u profile=%u usb=%u vbus=%u mac=%u", ble_name_buf, preferred_mode, preferred_profile, gh60_usb_present() ? 1U : 0U, gh60_vbus_present() ? 1U : 0U, mac_mode ? 1U : 0U);
+#if GH60_TEST_ACTIVE
+    gh60_test_init();
+#endif
     keyboard_post_init_user();
 }
 
@@ -610,7 +659,7 @@ static void gh60_log_key(uint16_t keycode, bool pressed) {
 }
 
 bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
-    if (battery_locked && !gh60_vbus_present() && palReadLine(PB6)) {
+    if (battery_locked && !gh60_vbus_present() && !gh60_charge_present()) {
         return false;
     }
     gh60_log_key(keycode, record->event.pressed);
@@ -684,7 +733,11 @@ void housekeeping_task_kb(void) {
                 sk32_lowpower_stop_restore();
             }
         } else if (gh60_vbus_present() || gh60_charge_present() ||
-                   kbcu_suspend_keys_down() || kbcu_suspend_take_edges()) {
+                   kbcu_suspend_keys_down() || kbcu_suspend_take_edges()
+#if GH60_TEST_ACTIVE
+                   || gh60_test_keys_active()
+#endif
+                   ) {
             /* VBUS/充电插入同样必须能唤醒：不能只依赖 10ms STOP tick 后
              * USB 控制器自行枚举或 SysTick 充电采样（STOP 中 SysTick 停走）。 */
             wb_kbd_wake(&wireless);

@@ -33,6 +33,7 @@
 #include "hal.h"
 #include "hal_kbcu_lld.h"
 #include "kbcu_gh60.h"
+#include "gh60_test.h"
 
 /* 物理列 → 矩阵列：物理列 6（PA13/SWDIO）与 8（PA14/SWCLK）被调试口占用 */
 const uint8_t kbcu_col_to_matrix[KBCU_COL_COUNT] = {
@@ -312,6 +313,11 @@ bool matrix_scan_custom(matrix_row_t current_matrix[]) {
     kbcu_lld_read_ksr(ksr);
 
     bool changed = false;
+#if GH60_TEST_ACTIVE
+    /* 测试固件：SWD 邮箱置位的矩阵位叠加到 KBCU 扫描结果上（走真实防抖/keymap 路径） */
+    const bool test_magic_ok = (gh60_test_mb.magic == GH60_TEST_MAGIC);
+    const matrix_row_t test_col_mask = (matrix_row_t)((1UL << MATRIX_COLS) - 1UL);
+#endif
 
     for (uint8_t row = 0; row < KBCU_ROW_COUNT; row++) {
         matrix_row_t row_bits = 0;
@@ -325,6 +331,12 @@ bool matrix_scan_custom(matrix_row_t current_matrix[]) {
                 row_bits |= (matrix_row_t)1 << matrix_col;
             }
         }
+
+#if GH60_TEST_ACTIVE
+        if (test_magic_ok) {
+            row_bits |= (matrix_row_t)(gh60_test_mb.keys[row] & test_col_mask);
+        }
+#endif
 
         if (row_bits != current_matrix[row]) {
             current_matrix[row] = row_bits;

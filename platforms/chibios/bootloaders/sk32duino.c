@@ -23,9 +23,12 @@
  * QMK application is linked at 0x08002C00 and the handshake below is the same.
  *
  * Cortex-M0 has no VTOR, so the bootloader remaps the application vector
- * table into SRAM (SYSCFG CFGR1 MEM_MODE) before jumping to the
- * application.  The first 512 bytes of SRAM (0x20000000..0x200001FF) are
- * therefore reserved and never used by the application.
+ * table into SRAM (SYSCFG CFGR1 MEM_MODE) before jumping to the application.
+ * The bootloader copies the first 256 bytes (64 vectors) to SRAM
+ * 0x20000000..0x200000FF, so only the first 256 bytes of SRAM are reserved
+ * and the application starts at 0x20000100.  The magic word below stays at
+ * 0x200001F0: it now sits in application RAM, but is only written right
+ * before reset and is read by the bootloader before it touches SRAM.
  *
  * Entering the bootloader is a two step handshake:
  *   1. bootloader_jump() (QK_BOOT / bootmagic) stores a magic word at

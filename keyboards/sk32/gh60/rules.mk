@@ -50,6 +50,8 @@ SRC += kbcu_matrix.c
 SRC += kbcu_rgb.c
 SRC += kbcu_suspend.c
 SRC += gh60_log.c
+# 测试固件 SWD 邮箱（GH60_TEST_MODE=0 时为空实现，不产生代码/数据）
+SRC += gh60_test.c
 
 # 调试日志（USART2 PD5 / 921600）默认关闭，量产固件不输出；需要时
 # 加 SK32_BOOT 同级参数 GH60_LOG_ENABLE=yes 启用。
@@ -63,6 +65,11 @@ ANALOG_DRIVER_REQUIRED = yes
 # 分层结构见 lib/qmk_wireless/README.md；模组命令集由 WB_MODULE 选择。
 WB_MODULE = fr2012
 OPT_DEFS += -DWB_TX_QUEUE_SIZE=8
+# GH60 10 KB SRAM 紧张：WB 库实际载荷最大 34 B（NKRO/RAW/身份文本），收窄帧缓冲到 36 B；
+# 台架诊断计数（~80 B）默认关闭，需要 SWD 观察时用 -e WB_DIAG_STATS=1 打开。
+WB_MAX_PAYLOAD ?= 36
+OPT_DEFS += -DWB_MAX_PAYLOAD=$(WB_MAX_PAYLOAD)
+OPT_DEFS += -DWB_DIAG_STATS=0
 OPT_DEFS += -DWB_WIRELESS_ENABLE
 include lib/qmk_wireless/bridge_fw_client/wb.mk
 SRC += lib/qmk_wireless/bridge_fw_client/src/qmk/wb_kbd_qmk.c

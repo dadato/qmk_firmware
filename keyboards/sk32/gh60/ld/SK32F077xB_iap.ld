@@ -9,9 +9,10 @@
     up to 0x0801F7FF (115 KB), leaving the last 2 KB page 0x0801F800 ..
     0x0801FFFF to the vendor flash-emulated EEPROM driver.
 
-    Cortex-M0 has no VTOR: the bootloader copies the application vector table
-    to SRAM 0x20000000 .. 0x200001FF and remaps SRAM before jumping here, so
-    the application RAM starts at 0x20000200 (9728 bytes of the 10 KB SRAM).
+    Cortex-M0 has no VTOR: the bootloader copies the first 256 bytes of the
+    application vector table to SRAM 0x20000000 .. 0x200000FF and remaps SRAM
+    before jumping here, so the application RAM starts at 0x20000100
+    (9984 bytes of the 10 KB SRAM).
 */
 
 MEMORY
@@ -24,7 +25,7 @@ MEMORY
     flash5 (rx) : org = 0x00000000, len = 0
     flash6 (rx) : org = 0x00000000, len = 0
     flash7 (rx) : org = 0x00000000, len = 0
-    ram0   (wx) : org = 0x20000200, len = 9728
+    ram0   (wx) : org = 0x20000100, len = 9984
     ram1   (wx) : org = 0x00000000, len = 0
     ram2   (wx) : org = 0x00000000, len = 0
     ram3   (wx) : org = 0x00000000, len = 0

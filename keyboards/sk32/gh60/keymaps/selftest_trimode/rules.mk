@@ -1,0 +1,4 @@
+VIA_ENABLE = yes
+# 测试固件：三模测试模式（USB/无线完整逻辑保留），开启 H2 调试日志（PD5 921600）
+OPT_DEFS += -DGH60_TEST_MODE=2
+OPT_DEFS += -DGH60_LOG_ENABLE

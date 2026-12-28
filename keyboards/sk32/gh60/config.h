@@ -44,6 +44,13 @@
 /* 每个灯位字的亮度屏蔽字节（mask）：0 为最亮（厂商 BrightnessMax - 1 - 亮度） */
 #define KBCU_LED_MASK 0x00
 
+/* Flash 擦除页配置为 512 B（platform_setup 写 FLASH->ECR=0），磨损均衡可用
+ * 3 个 512 B 扇区 = 1536 B backing / 768 B logical：4 层 VIA 动态键位表占
+ * 600 B + eeconfig/VIA 头/macro 共 768 B 刚好够用，RAM 缓存从 1024 B 降到
+ * 768 B（省 256 B）。若减少 VIA 层数或不用 VIA 可继续调小。 */
+#define WEAR_LEVELING_BACKING_SIZE 1536
+#define WEAR_LEVELING_LOGICAL_SIZE 768
+
 /* USB 总线挂起时让核心真正进入 Cortex-M0 的 STOP 深睡眠（默认的挂起流程
  * 只是 wait_ms(17) 空转，KBCU 与 DMA 照常运行，挂起功耗几乎不降）。
  * 打开后由 hal_low_power_lld 提供 STOP 进入/恢复，按键活动与 USB resume
