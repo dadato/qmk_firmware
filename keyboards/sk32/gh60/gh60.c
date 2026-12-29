@@ -115,6 +115,9 @@ static bool     s_vbus_missing;
 static uint32_t s_vbus_missing_at;
 #endif
 static bool s_usb_reenumerated;
+/* 曾经被主机成功配置（收到 SET_CONFIGURATION）过。只有这种挂起才是“主机睡眠”；
+ * 充电器/仅 VBUS 的场景永远拿不到配置，不能冒充主机。 */
+static bool s_usb_configured_once;
 
 static bool gh60_vbus_present(void);
 static bool gh60_charge_present(void);
@@ -122,10 +125,13 @@ static bool gh60_charge_present(void);
 void notify_usb_device_state_change_kb(struct usb_device_state state) {
     static usb_configure_state_t previous = USB_DEVICE_STATE_NO_INIT;
     if (state.configure_state == USB_DEVICE_STATE_INIT) {
-        s_usb_reenumerated = false;
-    } else if (state.configure_state == USB_DEVICE_STATE_CONFIGURED &&
-               previous != USB_DEVICE_STATE_CONFIGURED && gh60_vbus_present()) {
-        s_usb_reenumerated = true;
+        s_usb_reenumerated    = false;
+        s_usb_configured_once = false;
+    } else if (state.configure_state == USB_DEVICE_STATE_CONFIGURED) {
+        s_usb_configured_once = true;
+        if (previous != USB_DEVICE_STATE_CONFIGURED && gh60_vbus_present()) {
+            s_usb_reenumerated = true;
+        }
     }
     previous = state.configure_state;
     notify_usb_device_state_change_user(state);
@@ -160,8 +166,9 @@ static bool gh60_usb_present(void) {
             }
             if (timer_elapsed32(s_vbus_missing_at) >= 50) {
                 if (!s_usb_host_lost) { gh60_logf("[usb] active vbus gone"); }
-                s_usb_host_lost = true;
-                s_usb_reenumerated = false;
+                s_usb_host_lost      = true;
+                s_usb_reenumerated   = false;
+                s_usb_configured_once = false; /* 拔线后必须重新枚举才算主机 */
             }
             return !s_usb_host_lost;
         }
@@ -191,7 +198,9 @@ static bool gh60_usb_present(void) {
     if (s_usb_host_lost) {
         return false;
     }
-    return USBD1.state == USB_SUSPENDED;
+    /* 只有真正被主机配置过，SUSPENDED 才代表“主机睡眠”。充电器（VBUS 有电但
+     * 无主机）拿不到 SET_CONFIGURATION，判为无主机，回落无线。 */
+    return s_usb_configured_once && USBD1.state == USB_SUSPENDED;
 #endif
 }
 
@@ -231,9 +240,18 @@ enum {
     LED_KEY_2G4_LINKED,
     LED_KEY_2G4_DISCONN,
     LED_KEY_USB,
+    LED_KEY_MODULE_FAULT,
 };
 static uint8_t status_led_key = 0xFF;
 static uint32_t status_led_key_at;
+/* 无线模式下与模组通讯失败的故障锁存：黄灯每 2s 闪一次，通讯恢复后立即清除。 */
+static bool module_fault;
+static bool module_fault_seen;
+static uint32_t module_fault_at;
+/* USB 模式进入时刻：充电提示排在最后，要等 USB 黄灯的 15s 窗口结束后才显示，
+ * 因此不能复用 status_led_key_at（它在 USB/充电两种 key 之间切换会来回重置）。 */
+static uint8_t status_led_mode = 0xFF;
+static uint32_t status_led_usb_at;
 
 static const WDGConfig watchdog_config = {
     .pr = SK32_IWDG_PR_DIV256,
@@ -333,6 +351,16 @@ bool suspend_exit_condition(void) {
     if (s_usb_host_lost) {
         return true;
     }
+    if (!s_usb_configured_once) {
+        /* 从未枚举成功（充电器/仅 VBUS）：这不是主机睡眠，立即退出挂起循环让无线
+         * 会话接管；否则 VBUS 一直在，循环永远退不出来。 */
+        if (s_usb_suspending) {
+            s_usb_suspending = false;
+            gh60_logf("[usb] vbus only, fall back to wireless");
+            suspend_wakeup_init();
+        }
+        return true;
+    }
     if (!s_usb_suspending) {
         s_usb_suspending     = true;
         s_usb_suspend_passes = 0;
@@ -345,9 +373,10 @@ bool suspend_exit_condition(void) {
         return false;
     }
 
-    s_usb_host_lost  = true;
-    s_usb_reenumerated = false;
-    s_usb_suspending = false;
+    s_usb_host_lost       = true;
+    s_usb_reenumerated    = false;
+    s_usb_configured_once = false; /* VBUS 消失后必须重新枚举才算主机 */
+    s_usb_suspending      = false;
     gh60_logf("[usb] vbus gone, fall back to wireless");
     suspend_wakeup_init();
     return true;
@@ -437,6 +466,13 @@ static void status_led_update(const wb_kbd_snapshot_t *state) {
         palWriteLine(PC15, false);
         return;
     }
+    uint32_t now = timer_read32();
+    if (state->mode != status_led_mode) {
+        status_led_mode = state->mode;
+        if (state->mode == WB_KBD_MODE_USB) {
+            status_led_usb_at = now;
+        }
+    }
     uint8_t key;
     if (state->mode == WB_KBD_MODE_BLE) {
         key = state->wl == WB_KBD_WL_BLE_PAIRING ? LED_KEY_BLE_PAIRING :
@@ -444,15 +480,23 @@ static void status_led_update(const wb_kbd_snapshot_t *state) {
     } else if (state->mode == WB_KBD_MODE_2G4) {
         key = state->wl == WB_KBD_WL_2G4_PAIRING ? LED_KEY_2G4_PAIRING :
               state->linked ? LED_KEY_2G4_LINKED : LED_KEY_2G4_DISCONN;
-    } else if (!state->charging) {
+    } else if (timer_elapsed32(status_led_usb_at) < 15000) {
         key = LED_KEY_USB;
-    } else {
-        key = LED_KEY_CHARGING;
-    }
-    if (state->batt_low || state->batt_crit) {
+    } else if (state->batt_low || state->batt_crit) {
+        /* 低电倒数第二：USB 黄灯 15s 窗口结束后才显示，且优先于充电提示。
+         * 无线模式下链路/配对灯优先，低电不再覆盖链路显示。 */
         key = LED_KEY_LOW_BATT;
+    } else if (state->charging) {
+        /* 充电提示优先级最低：仅在 USB 模式黄灯窗口结束、且无低电时显示。 */
+        key = LED_KEY_CHARGING;
+    } else {
+        key = LED_KEY_USB;
     }
-    uint32_t now = timer_read32();
+    /* 模组通讯故障：无线模式下优先级最高的可见状态（黄灯 2s 闪一次）。
+     * 方案 B：不改变低功耗策略，IDLE/STANDBY/深睡仍全灭，故障提示只在 ACTIVE 期间显示。 */
+    if (module_fault && state->mode != WB_KBD_MODE_USB) {
+        key = LED_KEY_MODULE_FAULT;
+    }
     if (key != status_led_key) {
         status_led_key = key;
         status_led_key_at = now;
@@ -490,6 +534,11 @@ static void status_led_update(const wb_kbd_snapshot_t *state) {
         case LED_KEY_USB:
             red = steady;
             green = steady;
+            break;
+        case LED_KEY_MODULE_FAULT:
+            /* 黄（红+绿）每 2s 闪一次，亮 150ms；不受 15s 常亮窗口限制。 */
+            red = (now % 2000u) < 150u;
+            green = red;
             break;
         default:
             break;
@@ -672,8 +721,32 @@ void eeconfig_init_kb(void) {
     eeconfig_init_user();
 }
 
+/* 上电判定窗口：USB 已插入时先等枚举完成，再让无线会话启动。
+ * start_kbd() 按 usb_present 决定是否给模组上电：枚举已完成就直接进 USB 模式，
+ * 模组不上电、状态灯直接黄灯，避免"先蓝灯闪一下再黄灯"；同时避免枚举刚完成就
+ * module_off 拉低 RF_EN 把 +3.3V（含 SK32 VDDIO）拖塌而打断 USB 链路。
+ * VBUS 有电但没有主机（充电器）时超时回落无线模式，保持原有行为。 */
+#define GH60_VBUS_SETTLE_MS 300U
+#define GH60_USB_BOOT_WAIT_MS 2000U
+
+static void gh60_usb_boot_wait(void) {
+    /* VBUS 上电/端口软启动需要时间，先等 300ms 让 5V 轨稳定再去判 USB 枚举状态 */
+    wait_ms(GH60_VBUS_SETTLE_MS);
+    if (!gh60_vbus_present()) {
+        return;
+    }
+    uint32_t start = timer_read32();
+    while (USBD1.state != USB_ACTIVE && timer_elapsed32(start) < GH60_USB_BOOT_WAIT_MS) {
+        wait_ms(1);
+    }
+    gh60_logf("[boot] usb wait %ums state=%u", (unsigned)timer_elapsed32(start), (unsigned)USBD1.state);
+}
+
 void keyboard_post_init_kb(void) {
     gh60_log_init();
+    gh60_usb_boot_wait();
+    /* NKRO 常开：不提供切换键，每次上电强制打开（EEPROM 里可能残留旧值） */
+    keymap_config.nkro = true;
     /* 默认全灭：EEPROM 里可能残留 enabled=1 与旧灯效，这里每次上电都关掉且不写
      * EEPROM；需要时用 FN + \ （RM_TOGG）临时打开。 */
     rgb_matrix_disable_noeeprom();
@@ -903,6 +976,35 @@ void housekeeping_task_kb(void) {
     if (config != saved_config && timer_elapsed32(config_changed_at) >= 2000) {
         eeconfig_update_kb(config);
         saved_config = config;
+    }
+    /* 模组通讯故障锁存：无线模式 ACTIVE 下持续失联即置位，恢复后立即清除；
+     * 只在边沿打日志，供无人值守断言。 */
+    bool fault_now = (state.mode != WB_KBD_MODE_USB) &&
+                     (state.power == WB_KBD_POWER_ACTIVE) &&
+                     (wb_comm_lost != 0U);
+#if GH60_TEST_ACTIVE
+    if (gh60_test_mb.magic == GH60_TEST_MAGIC &&
+        (gh60_test_mb.fault_ctrl & GH60_TEST_IO_OVERRIDE) != 0U) {
+        fault_now = ((gh60_test_mb.fault_ctrl & GH60_TEST_IO_VALUE) != 0U) &&
+                    (state.mode != WB_KBD_MODE_USB) &&
+                    (state.power == WB_KBD_POWER_ACTIVE);
+    }
+#endif
+    if (fault_now) {
+        /* 冷启动时模组还在自举，失联会短暂成立：需连续 1s 才锁存故障。 */
+        if (!module_fault_seen) {
+            module_fault_seen = true;
+            module_fault_at   = timer_read32();
+        } else if (!module_fault && timer_elapsed32(module_fault_at) >= 1000u) {
+            module_fault = true;
+            gh60_logf("[wl] module fault=1");
+        }
+    } else {
+        module_fault_seen = false;
+        if (module_fault) {
+            module_fault = false;
+            gh60_logf("[wl] module fault=0");
+        }
     }
     if (state.mode != WB_KBD_MODE_USB && wb_comm_lost && state.power == WB_KBD_POWER_ACTIVE) {
         if (recovering && timer_elapsed32(last_recovery) >= 30000) {

@@ -37,7 +37,8 @@ _Static_assert(offsetof(gh60_test_mb_t, vref_raw) == 16, "mailbox layout: vref_r
 _Static_assert(offsetof(gh60_test_mb_t, vbus_ctrl) == 20, "mailbox layout: vbus_ctrl");
 _Static_assert(offsetof(gh60_test_mb_t, charge_ctrl) == 24, "mailbox layout: charge_ctrl");
 _Static_assert(offsetof(gh60_test_mb_t, keys) == 28, "mailbox layout: keys");
-_Static_assert(sizeof(gh60_test_mb_t) == 48, "mailbox layout: size");
+_Static_assert(offsetof(gh60_test_mb_t, fault_ctrl) == 48, "mailbox layout: fault_ctrl");
+_Static_assert(sizeof(gh60_test_mb_t) == 52, "mailbox layout: size");
 
 __attribute__((used)) volatile gh60_test_mb_t gh60_test_mb;
 

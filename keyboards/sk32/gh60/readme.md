@@ -192,15 +192,19 @@ NTC_BAT 接 TP4056 TEMP。PC1（USB_CHECK）外部分压电路**自带下拉**�
 - LED1 为**共阴**：**PC13 红**、**PC14 绿**、**PC15 蓝**，高电平点亮。状态可能重叠，
   按以下**优先级从高到低**取唯一命中（由 `status_led_update()` 实现）：
   1. **无线深睡 / USB suspend / 无线 IDLE / STANDBY**：全灭（最高优先级）；
-  2. **BLE 配对中**：蓝快闪 4Hz，持续；
-  3. **BLE 已连接**：蓝常亮，15s 后熄灭；
-  4. **BLE 未连接/广播**：蓝慢闪 1Hz，持续；
-  5. **2.4G 配对中**：绿快闪 4Hz，持续；
-  6. **2.4G 已连接**：绿常亮，15s 后熄灭；
-  7. **2.4G 未连接**：绿慢闪 1Hz，持续；
-  8. **USB 有线模式**：黄（红+绿）常亮，15s 后熄灭；
-  9. **充电中**：红常亮，持续；
-  10. **低电**：红慢闪 1Hz，持续（最低优先级）。
+  2. **无线模组通讯故障**（无线模式下与模组失联）：**黄（红+绿）每 2s 闪一次、每次亮 150ms**，
+     通讯恢复后立即清除；该提示不改变低功耗策略，IDLE/STANDBY/深睡时仍全灭；
+  3. **BLE 配对中**：蓝快闪 4Hz，持续；
+  4. **BLE 已连接**：蓝常亮，15s 后熄灭；
+  5. **BLE 未连接/广播**：蓝慢闪 1Hz，持续；
+  6. **2.4G 配对中**：绿快闪 4Hz，持续；
+  7. **2.4G 已连接**：绿常亮，15s 后熄灭；
+  8. **2.4G 未连接**：绿慢闪 1Hz，持续；
+  9. **USB 有线模式**：黄（红+绿）常亮，15s 后熄灭；
+  10. **低电**：红慢闪 1Hz，持续（倒数第二：仅在 USB 黄灯 15s 窗口结束后显示，
+      无线模式下链路/配对灯优先）；
+  11. **充电中**：红常亮，持续（最低优先级：USB 黄灯窗口结束后且无低电时才显示，
+      无线模式（含仅充电不枚举）下不显示）。
 - 除**充电中**外，所有**常亮**状态在进入该状态亮 15s 后自动熄灭，状态变化时重新计时；
   充电中红灯常亮持续，闪烁状态不受 15s 限制，持续到状态结束。**无线深睡及 USB suspend 时所有指示灯关闭**。
 
@@ -269,11 +273,12 @@ USB 挂起或无线深睡进入 STOP 前，驱动停止 KBCU/DMA，将 LED 阳�
 - 深睡唤醒策略带 `WB_KBD_POLICY_REPORT_WAKE_KEY`：休眠后的第一次按键既唤醒
   也正常上报，不会被吞掉；模块冷启动期间（100ms 等待及模式同步）的按下/释放
   报告会先缓存，待无线主机绑定完成后按序发出，不再只保留最后一个状态。
-- 无线 Mac 键位：`FN + C` 仅在无线模式切换 Alt/GUI 交换并写入 user EEPROM；USB
-  有线模式仍由 `OS_DETECTION` 自动识别，此时按 `FN + C` 被忽略且不写 EEPROM。
-- USB 有线支持 QMK `NKRO_ENABLE`；无线链路经 FR2012A 转发 HID 报告，其 2.4G/BLE
-  报告率与 NKRO 能力由模块固件规格决定，主控端没有额外切换开关，量产验收需按实机
-  逐项确认。
+- 无线 Mac 键位：`FN + N` 仅在无线模式切换 Alt/GUI 交换并写入 user EEPROM；USB
+  有线模式仍由 `OS_DETECTION` 自动识别，此时按 `FN + N` 被忽略且不写 EEPROM。
+- USB 有线支持 QMK `NKRO_ENABLE`，且 **NKRO 默认常开、不提供切换组合键**
+  （`NKRO_DEFAULT_ON = true`，上电强制 `keymap_config.nkro = true`）；无线链路经 FR2012A
+  转发 HID 报告，其 2.4G/BLE 报告率与 NKRO 能力由模块固件规格决定，主控端没有额外切换
+  开关，量产验收需按实机逐项确认。
 - 无线空闲按 **idle 60s、standby 5min、深睡 30min**分级处理；**STANDBY 仅熄灭
   状态灯并保持无线链路（不再发送 OFFLINE 断链）**，避免离开 5 分钟后首键失效；
   30min 深睡时才断电模组。输入、VBUS 插入或充电插入（深睡唤醒循环内直接读取
@@ -308,33 +313,31 @@ USB 挂起或无线深睡进入 STOP 前，驱动停止 KBCU/DMA，将 LED 阳�
 
 | 组合键 | 功能 |
 | ------ | ---- |
-| FN + Q / W / E 长按 3s | 选择 BLE1 / BLE2 / BLE3，并自动切换至 BLE 模式（先切模式，确认后再设槽） |
-| FN + T / `'` 长按 3s | `WB_KC_BLE`，直接切到 BLE（最近槽位）；默认与 via 键位一致 |
+| FN + Z / X / C 长按 3s | 直接切到 BLE 并选择 BLE1 / BLE2 / BLE3 通道（当前不在 BLE 时先切模式，模式确认后再设槽） |
+| FN + `'` 长按 3s | `WB_KC_BLE`，直接切到 BLE（最近槽位）；via 键位有映射，默认键位该键透明 |
 | FN + R 长按 3s | 切换 2.4G 模式 |
 | FN + P 长按 3s | 在当前无线模式（2.4G 当前绑定）发起配对，重新配对即覆盖旧绑定；USB 枚举在位时不生效 |
 | FN + Esc 长按 3s | 切入最近无线模式，待模块就绪后清除全部绑定（`WB_UNPAIR_ALL`，BLE 三槽 + Dongle） |
-| FN + C | 无线模式切换 Mac/Win 键位（Alt/GUI 交换，写入 EEPROM） |
+| FN + N | 无线模式切换 Mac/Win 键位（Alt/GUI 交换，写入 EEPROM）；有线模式按 OS_DETECTION 自动判定，此键被屏蔽 |
+| FN + W / A / S / D | 上 / 左 / 下 / 右（与 `gh60/revc`、`gh60/v1p3` 的 FN 方向键一致） |
 | FN + Y / U / I / O | 上一曲 / 播放暂停 / 下一曲 / 静音 |
-| FN + A | NKRO 开关（`NK_TOGG`） |
-| FN + S / D | Insert / Delete |
+| FN + V / B | Insert / Delete |
 | FN + F / G | PageUp / PageDown |
 | FN + H | 清除 EEPROM（`QK_CLEAR_EEPROM`） |
 | FN + J | PrintScreen |
-| FN + K / L / `;` | Home / Up / End |
-| FN + M / `,` / `.` | Left / Down / Right |
+| FN + K / `;` | Home / End |
+| FN + M / `,` | 前一个 / 后一个灯效 |
 | FN + 1 / 2 / 3 / 4 / 5 / 6 / 7 / 8 / 9 / 0 / - / = | F1 / F2 / F3 / F4 / F5 / F6 / F7 / F8 / F9 / F10 / F11 / F12 |
-| FN + Backspace | `QK_BOOT`，进入 sk32duino Bootloader |
 | FN + `[` | `RM_VALD`，降低 RGB 亮度 |
 | FN + `]` | `RM_VALU`，提高 RGB 亮度 |
 | FN + `\` | `RM_TOGG`，切换 RGB 灯光开关 |
-| FN + Z / X | 前一个 / 后一个灯效 |
 
-未另行定义的图层 1 按键保持透明。插入 USB 并枚举成功后自动进入有线模式，不需要切换键；无线模式下 `FN+T` 与 `FN+'` 均为 `WB_KC_BLE`。USB 枚举在位时全部无线功能键（模式/槽位/配对/清全部）均被屏蔽，需要拔掉 USB（或使用仅充电不枚举的线缆）在无线模式下配对/切换。
+未另行定义的图层 1 按键保持透明。插入 USB 并枚举成功后自动进入有线模式，不需要切换键；无线模式下 `FN+'` 为 `WB_KC_BLE`（`T` 位已恢复透明；`FN + Backspace` 的 `QK_BOOT` 组合已删除，进 Bootloader 只能按住 Esc 上电）。USB 枚举在位时全部无线功能键（模式/槽位/配对/清全部）均被屏蔽，需要拔掉 USB（或使用仅充电不枚举的线缆）在无线模式下配对/切换。
 
 ### 配对与重配流程
 
 - **BLE 配对/换主机**：需在未枚举 USB 时操作（拔掉 USB 数据线，或用仅充电、
-  不枚举的线缆，键盘处于无线模式）；长按 `FN + Q/W/E` 3s 选槽（或长按 `FN + '` 3s 进最近
+  不枚举的线缆，键盘处于无线模式）；长按 `FN + Z/X/C` 3s 选槽（或长按 `FN + '` 3s 进最近
   BLE 槽），再长按 `FN + P` 3s 发起配对，状态灯蓝色快闪 4Hz 表示配对中，配对成功转
   蓝色常亮 15s；重新配对会直接覆盖该槽旧绑定，无需先手动解绑；长按 `FN + Esc` 3s 可
   清除全部绑定。USB 枚举在位时这些无线控制键会被屏蔽。
@@ -373,7 +376,7 @@ LTO 在 115KB 应用区内保留三模、RGB（61 灯）、NKRO、扩展键与�
 /RAW HID；当前 11.3 工具链下 default 约 49KB、via 约 53KB，RAM 在 via 版本下已
 接近 9728B 上限（已关闭默认不用的 USART2 驱动对象释放约 352B）。
 
-进入 Bootloader：按住 Esc 上电（Bootmagic），或按 FN + Backspace。默认 `SK32_BOOT=iap`
+进入 Bootloader：按住 Esc 上电（Bootmagic，`FN + Backspace` 组合已取消）。默认 `SK32_BOOT=iap`
 布局同时兼容 11KB sk_-boot_-tool IAP（VID:PID `2E3C:AF01`）与历史 11KB sk32duino
 DFU（`1EAF:0003`）；两者都使用 `0x200001F0` 魔数握手。`SK32_BOOT=dfu16` 为
 16KB Boot（app 0x08004000，110KB），`SK32_BOOT=noboot` 无 Boot（QK_BOOT/Bootmagic
@@ -407,7 +410,7 @@ UART 引脚/速率及装配版本一致后，才可开展整机验收：
 - **接收器/USB 转发**：验证接收器队列满时释放兜底、System Wake 转换（0x81/82/83
   对应描述符电源/睡眠/唤醒位）、BIOS/UEFI Boot 协议 8 字节键盘报告及 NKRO 转换。
 - **boot/IAP**：核对 `0x08002C00`（或 `SK32_BOOT=dfu16` 的 `0x08004000`）、尾部
-  2KB EEPROM 与 `2E3C:AF01`；验证 Bootmagic、FN+Backspace、升级与掉电保护；两种
+  2KB EEPROM 与 `2E3C:AF01`；验证 Bootmagic（按住 Esc 上电）、升级与掉电保护；两种
   Boot 共用同一应用镜像（仅偏移/大小不同，按实际烧录的 Boot 选择链接脚本）。
 - **无线 STANDBY/深睡**：5min STANDBY 不断链，离开 5min 后首键应直接可用；30min
   深睡后首键需唤醒+重连（模块 100ms 冷启动 + 广播重连）；VBUS/充电插入能唤醒。

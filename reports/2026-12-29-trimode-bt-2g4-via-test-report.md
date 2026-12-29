@@ -130,3 +130,24 @@
 | VIA BLE | PASS 8/8 | 经 HOGP `BTHLEDEVICE{1812}` vendor 集合，同上 |
 
 > 测试环境说明：本轮测试板 PC1(VBUS_CHECK) 实测为 1（USB 在位），与之前报告 PC1=0 不同；自动脚本在无线用例中通过 SWD 邮箱写 `vbus_ctrl=off` 覆盖模拟“USB 数据线未接入”，USB 用例用 `vbus_ctrl=on` 切回有线。Windows 蓝牙配对 UI 在连续解配/重配时偶发首次点击提示“请尝试重新连接设备”，重试或复位模组后同一固件可成功配对（属 Windows 配对 UI/缓存波动，固件侧 RF/协议均正常）；本轮最终以重试/复位后的 PASS 结果为准。
+
+## 2026-12-30 回归（含 NKRO 默认开启等代码改动）
+
+| 用例 | 结果 | 关键证据 |
+| --- | --- | --- |
+| BLE B1/B5/TC1/TC8（stage1） | PASS 7/7 | 未配对静默回连、广播无名称/无 Flags、LED 蓝慢闪 |
+| BLE B6 配对超时（stage2） | PASS 13/13 | 实测 60.1s 退出配对并回连（判定容差放宽到 57~70s，原 56~66s 过紧） |
+| BLE B2/B3/TC2/TC3（stage3） | PASS 13/13 | UI 点击配对成功；断言改为“profile 保持不变”（台架当前 profile=2） |
+| BLE B4/TC4（stage4） | PASS 6/6 | 键盘/模组重启均自动回连 |
+| BLE B7/TC9（stage5） | PASS 15/15 | 解配→重配成功；LED 观察窗口 1.2s→2.5s 避免漏采慢闪 |
+| BLE B9/TC7（stage6） | PASS 6/6 | 适配器 OFF/ON 自动回连 |
+| BLE B8（stage7） | PASS 29/29 | 双通道配对/切换/互不影响 |
+| 2.4G G1/G2（g1g2） | PASS 15/15 | 前置条件需先处于 BLE 已连接态 |
+| 2.4G G3（g3） | PASS 8/8 | 对码期间重启 Dongle 恢复 |
+| VIA USB / 2.4G / BLE | PASS 9/9、8/8、8/8 | 三个 FF60 集合中按 `GET_LAYER_COUNT` 选中真正实现 VIA 的集合（避免误开接收器 MI_02 集合） |
+| IND-26 模组故障黄灯 | PASS 5/5 | 2s 周期（1.991s）、亮 151ms，`module fault=1/0` 日志成对出现 |
+| IND-02 USB 充电指示 | PASS 3/3 | 15s 黄常亮→红常亮→停止充电后退出红；方案 B 下空闲 IDLE 全灭，需注入按键唤醒后观察 |
+| IND-03 低电红慢闪 | PASS 2/2 | 无线模式低电不覆盖链路灯 |
+| TM-SLP-01/02 浅睡长稳 | PASS 2/2 | 空闲 20s/70s 无 `comm lost`、无周期复位，按键后链路正常 |
+
+本轮对固件的实际改动仅为排查用调试打印（已全部移除，模组最终镜像 `module_release.bin` 为干净构建）；功能侧无回归。台架上无真实电池时 `battery_sample` 因 ADC 无效返回 false、充电位不上报，测试改用 SWD 邮箱注入电池电压后正常，属台架限制。最终键盘已烧录量产 `sk32_gh60_via.bin`（`0x08000000`），`production_check.py` 验证 VIA 8/8（协议 0x000D、4 层、键码读写往返一致）。

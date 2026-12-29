@@ -58,6 +58,7 @@ typedef struct {
     uint32_t vbus_ctrl;   /* bit0=VBUS 值（1=在位），bit1=覆盖使能 */
     uint32_t charge_ctrl; /* bit0=charging 值（1=充电中），bit1=覆盖使能 */
     uint32_t keys[5];     /* 行位图：bit n = 矩阵列 n，置位 = 按住 */
+    uint32_t fault_ctrl;  /* bit0=故障值（1=模组通讯故障），bit1=覆盖使能 */
 } gh60_test_mb_t;
 
 #if GH60_TEST_ACTIVE

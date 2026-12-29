@@ -76,8 +76,12 @@ else
 endif
 CFLAGS += -Wall
 CFLAGS += -Wstrict-prototypes
-CFLAGS += $(call cc-option,-Wunused-but-set-variable=1,-Wunused-but-set-variable)
-CFLAGS += $(call cc-option,-Wunused-but-set-parameter=1,-Wunused-but-set-parameter)
+# 探测结果存成立即展开变量：cc-option 内含 $(shell)，直接写进递归变量 CFLAGS/CXXFLAGS
+# 会在每次展开（每条编译命令、每次 make 规划）都 fork 一次编译器，Windows 上每次约 60ms。
+CC_OPT_UNUSED_BUT_SET_VARIABLE := $(call cc-option,-Wunused-but-set-variable=1,-Wunused-but-set-variable)
+CC_OPT_UNUSED_BUT_SET_PARAMETER := $(call cc-option,-Wunused-but-set-parameter=1,-Wunused-but-set-parameter)
+CFLAGS += $(CC_OPT_UNUSED_BUT_SET_VARIABLE)
+CFLAGS += $(CC_OPT_UNUSED_BUT_SET_PARAMETER)
 ifneq ($(strip $(ALLOW_WARNINGS)), yes)
     CFLAGS += -Werror
 endif
@@ -95,8 +99,8 @@ CXXFLAGS += -O$(OPT)
 CXXFLAGS += -w
 CXXFLAGS += -Wall
 CXXFLAGS += -Wundef
-CXXFLAGS += $(call cc-option,-Wunused-but-set-variable=1,-Wunused-but-set-variable)
-CXXFLAGS += $(call cc-option,-Wunused-but-set-parameter=1,-Wunused-but-set-parameter)
+CXXFLAGS += $(CC_OPT_UNUSED_BUT_SET_VARIABLE)
+CXXFLAGS += $(CC_OPT_UNUSED_BUT_SET_PARAMETER)
 ifneq ($(strip $(ALLOW_WARNINGS)), yes)
     CXXFLAGS += -Werror
 endif
