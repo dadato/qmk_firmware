@@ -1,6 +1,6 @@
 {
     "manufacturer": "SK32",
-    "keyboard_name": "SK32 GH60",
+    "keyboard_name": "GH60 Trimode",
     "maintainer": "SK32",
     "bootloader": "sk32duino",
     "matrix_size": {

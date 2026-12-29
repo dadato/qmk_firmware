@@ -216,7 +216,7 @@
 - BLE：
   - 广播：默认 20ms（32×0.625ms）可连接无定向广播；有绑定时先发低占空比定向广播，设计上 1.5s 后回落无定向（实际存在回退计时被重置的缺陷 P1-12）。
   - 名称：`ble_name 基串 + "-BT<1..3>"`，默认基串 `KB-G9750`，广播数据和 GATT Device Name 同源；GATT 广播数据含完整本地名、HID UUID、厂商数据。
-  - 身份：GATT DIS PnP 默认 `3A27/FFC0`，默认厂商 `NUTWANG`、型号 `LD7_OLED`；可被主控 `4D/4E/3B/49` 覆盖并持久化（0x7A000/0x7B000）。
+  - 身份：GATT DIS PnP 默认 `3A27/FFC0`，默认厂商 `SK32`、型号 `GH60 Trimode`；可被主控 `4D/4E/3B/49` 覆盖并持久化（0x7A000/0x7B000）。
   - 配对：Legacy Just Works（`ble_secure_conn=false`、`mitm=false`、NoInputNoOutput、Wait-for-Request），应用层对 `BOND_START`/`MASTER_AUTH_REQ` 无条件接受（`platform_gap.c:210-225`），`KDIST_NONE`（不分发 IRK/CSRK）；绑定 4+3 槽位管理 + 自维护 3 条 peer 记录；`CONNECTED` 即保存 peer（早于加密）。
   - 连接参数：连接后 3s 请求 7.5ms 间隔 / latency 0 / 3s 超时；MTU 请求 247；不请求 2M PHY；参数被拒（PARAM_REJECTED）无处理。
   - HID：1 个标准 HOGP 服务（RID1 键盘 8B、RID2 鼠标 4B、RID3 Consumer 2B、RID4 System 1B、RID6 NKRO 31B？实际映射见 `link_controller.c:1561-1572`）+ 第二个 0x1812 vendor RAW 服务（32B）；Report Map 约 199 字节；支持 Protocol Mode 特征但写 0（Boot）被忽略，不产生 Boot 报告；HID Control Point 忽略；LED 由 Output Report RID1 或 Boot Keyboard OUT 1 字节更新 `g_sys.led_status`，经 `0x25 HID_OUTPUT` 上报主控（`legacy_compat.c`）。
@@ -231,7 +231,7 @@
   - `SET_OFFLINE(1)`：释放报告（若此时 CONNECTED 才断链）、停广播、`is_offline=true`、`link_state=OFFLINE`、`is_link_encrypted=false`；`0`：清离线、intent=RECONNECT、重启广播。
   - `SET_OFFLINE(1)` 与 `SLEEP(0x36)` 均不会真正进入 MCU 低功耗；只有 `DEEP_SLEEP(0x51)` 会：关 WDT、开 PMU UART RX 唤醒、最多等 1s 协议栈允许后进入深睡；被 UART 字节提前唤醒或超时则 `deep_sleep_restore_runtime()` 返回。
   - 深睡被唤醒后（确实进入过深睡）会发 `EVENT_WAKEUP` + STATUS，然后**整机软复位**（因 SDK flash 通道失效），由主控重同步。
-- 模组 Flash/NV 布局（关键）：`0x5D000` GPIO 表、`0x5F000` 电池配置、`0x7000` 启动资格页（`0x10007000`，ENTER_BOOT 会擦）、`0x77000` 本地绑定信息、`0x78000` HID CCC 缓存、`0x79000` BLE peer 表、`0x7A000` BLE VID/PID、`0x7B000` BLE DIS 身份、`0x7C000` 缓存 USB 身份（默认 `3A27/FFC1`、`SK32 Wireless`、`3Thihk`，auto_sync=1）、`0x7D000` SDK bond、`0x7E000` 远端服务缓存、接收器：`0x7000` boot 资格页、4KB NV 扇区。
+- 模组 Flash/NV 布局（关键）：`0x5D000` GPIO 表、`0x5F000` 电池配置、`0x7000` 启动资格页（`0x10007000`，ENTER_BOOT 会擦）、`0x77000` 本地绑定信息、`0x78000` HID CCC 缓存、`0x79000` BLE peer 表、`0x7A000` BLE VID/PID、`0x7B000` BLE DIS 身份、`0x7C000` 缓存 USB 身份（默认 `3A27/FFC0`、`SK32`、`GH60 Trimode`，auto_sync=1）、`0x7D000` SDK bond、`0x7E000` 远端服务缓存、接收器：`0x7000` boot 资格页、4KB NV 扇区。
 - RF 测试：`46/47/48` 独占射频（仅 BLE 频点 CW，mode=1），退出后软复位。
 - GPIO 表：`3C/3D/3E/40`，默认无额外 GPIO，禁止占用 PC6/PC7(SWD)、UART RX/TX、PC2/PD5 充电采样、自采样开启时禁止 PD0（实际 ADC 用 PD1，见 P1-20）。
 - 版本/编译时间：`4A` → `2A` 8B；`52` → `2C` 可变版本串 + rev。
@@ -239,7 +239,7 @@
 
 ## 11. 接收器端规格（FR2012A dongle APP）
 
-- USB 复合设备（默认 VID/PID `0x3A27:0xFFC0`，产品名 `SK32 Wireless`，厂商 `3Thihk`，序列号固定 `2022-1230-B135`，bcdDevice 与 `BRIDGE_FW_VERSION_BCD` 同源）：
+- USB 复合设备（默认 VID/PID `0x3A27:0xFFC0`，产品名 `GH60 Trimode`，厂商 `SK32`，序列号为芯片 UID 生成的 12 位十六进制，bcdDevice 与 `BRIDGE_FW_VERSION_BCD` 同源）：
   - EP1 IN：鼠标 4B 无 RID，boot 协议 3B；
   - EP2 IN（RID 复用）：RID8=17B 键盘 NKRO 位图（usage 4..123）、RID1=2B System、RID2=3B Consumer；EP2 OUT 1B LED；
   - EP3 IN/OUT：VIA RAW HID（usage 0xFF60/0xFF61，32B 无 RID）；
