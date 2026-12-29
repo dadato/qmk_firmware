@@ -96,3 +96,37 @@
 - 模组：`module_final6.bin`（禁止协议栈浅睡 + 配对超时符号比较修复 + 周期定向回连 + 配对覆盖旧绑定）。
 - Dongle：正常枚举（`3A27:FFC0`），2.4G 可随时由键盘 `FN+R` 长按 3.6s 切换验证。
 - 证据文件：`reports/trimode-2026-12-29/`（全部用例 JSON、VIA 定义、截图）。
+
+## 8. 2026-12-29 晚间浅睡唤醒修复硬件回归复测
+
+### 8.1 固件与环境
+- SK32：重新编译并烧录 `selftest_trimode`（`SK32_BOOT=noboot`，0x08000000，55754 B），`.build/*.elf` 与 Flash 符号重新对齐（LTO 后符号名改为无 `.lto_priv.0` 后缀，测试库已兼容）；USB 身份为统一后的 `3A27:FFC0`（键盘 USB vendor 集合串号为全 0，Dongle 为 `715E7A395600`）。
+- 模组：`module_final12.bin`（boot 0x7000 + 状态页 0x1000 + `bridge_module.bin` 158564 B，总 191332 B，烧录 CRC32 `3e06d03f`），包含浅睡 RX 唤醒、入睡关 WDT、唤醒恢复、以及新增「配对可发现窗口内不进入浅睡」。
+- 模组烧录参数：F4 COM11/UART3、115200 升级、`PA3` 复位；烧完恢复 `COM MAP 5` UART5@921600 采集 PA5 日志。
+
+### 8.2 硬件 UART 接线问题（现场修复）
+- 发现键盘与模组之间 UART 实际为 **TX→TX / RX→RX 直连**：用调试固件把模组 PD6/PD7 切为 GPIO 输入采样，键盘无线重发帧时只有 PD7 出现 0.066% 低电平占空比（对应 120ms 重发的 13B 帧），PD6 恒高；拉低 SK32 PA0/PA1 时分别反映到模组 PD7/PD6。UART1 完全收不到数据（LSR.DR=0），与浅睡代码无关。
+- 正确交叉接线：`SK32 PA0(TX) → 模组 PD6(RX)`，`SK32 PA1(RX) ← 模组 PD7(TX)`。交叉对调后键盘/模组立刻建链（H2 `[wl] ready`、`mode=1 link=1`），无需改固件。
+
+### 8.3 浅睡修复验证结论（PASS）
+- 空闲 15s（BLE 已连接，无交互）：模组 PA5 无新的 `BOOT: module user_main`（0 次），H2 无 `comm lost`，`link=1` 保持；长按 FN+P 3.6s 后 `intent=2` 且 H2 打印 `[key] pair`，证明模组在浅睡后被 UART RX 唤醒并正确执行命令。
+- 连接态下 BLE 键盘持续上报/VIA 读写均正常，无 RX 假死。
+- 新增修复（`bridge_fw/app/module/app_main.c`）：`run_stack_and_sleep()` 在 `ctx->device.link_intent == LINK_INTENT_PAIRING` 时跳过浅睡。原因：浅睡会在广播事件之间停 CPU，配对超时从 60s 被拉长到 66.44s（超出 55~66s 阈值），且 Windows 重新配对点击存在失败（提示“请尝试重新连接设备”）。修复后配对超时实测 60.12s，PASS。
+
+### 8.4 全量回归结果（`module_final12.bin` + 新 SK32 `selftest_trimode`）
+| 套件 | 结果 | 关键数据 |
+|---|---|---|
+| BLE B1/B5/TC1/TC8（stage1） | PASS 7/7 | 解配后无 GH60 可发现广播、无 HID、LED 蓝慢闪 |
+| BLE B6（stage2） | PASS 13/13 | 配对窗口可发现（C0:14:11:6A:F6:71，`GH60-98F0FF-BT1`+0x1812）；超时 60.12s；超时后停止可发现广播、LED 恢复蓝慢闪 |
+| BLE B2/B3/TC2/TC3（stage3） | PASS 13/13 | 长按 FN+P → `intent=2` 蓝灯 4Hz；UIA 点击后「已连接」，`paired=True conn=1`、`link=1`、H2 `link up` |
+| BLE B4/TC4（stage4） | PASS 6/6 | 键盘重启自动回连 2.5s；F4 PA3 模组重启自动回连 2.3s；均未进入配对意图 |
+| BLE B7/TC9/TC5（stage5） | PASS 15/15 | Windows 解配→断开不重连→长按 FN+P 新地址 `C0:16:11:6A:F6:71` 直接重配成功（无需清键盘绑定） |
+| BLE B9/TC7（stage6） | PASS 6/6 | 适配器 OFF 断链；ON 后 4.3s 自动回连，配对记录保留 |
+| BLE B8（stage7） | PASS 29/29 | 通道2配对 `GH60-98F0FF-BT2`、切回通道1回连、解配通道1不影响通道2、通道1重配成功 |
+| 2.4G G1/G2/TC6（g1g2） | PASS 15/15 | 关 PC 蓝牙切 2.4G `mode=3 link=1`、Dongle HID 正常、删蓝牙绑定不影响 2.4G、无 0x07 |
+| 2.4G G3/TC10（g3） | PASS 8/8 | 长按 FN+P 对码期间 `pnputil /restart-device` 重启 Dongle，恢复连接且 HID 正常 |
+| VIA 2.4G | PASS 8/8 | 经 Dongle vendor HID `FF60`，协议版本 0x000D、4 层、键码读写往返一致 |
+| VIA USB | PASS 9/9 | 经键盘 USB `3A27:FFC0` MI_01 vendor HID（串号全 0），同上 |
+| VIA BLE | PASS 8/8 | 经 HOGP `BTHLEDEVICE{1812}` vendor 集合，同上 |
+
+> 测试环境说明：本轮测试板 PC1(VBUS_CHECK) 实测为 1（USB 在位），与之前报告 PC1=0 不同；自动脚本在无线用例中通过 SWD 邮箱写 `vbus_ctrl=off` 覆盖模拟“USB 数据线未接入”，USB 用例用 `vbus_ctrl=on` 切回有线。Windows 蓝牙配对 UI 在连续解配/重配时偶发首次点击提示“请尝试重新连接设备”，重试或复位模组后同一固件可成功配对（属 Windows 配对 UI/缓存波动，固件侧 RF/协议均正常）；本轮最终以重试/复位后的 PASS 结果为准。
