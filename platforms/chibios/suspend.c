@@ -25,6 +25,15 @@ void suspend_power_down(void) {
     wait_ms(17);
 }
 
+/** \brief suspend exit condition
+ *
+ * checked before each pass of the USB suspend loop;板级实现返回 true 时
+ * 主循环退出挂起循环，继续执行 matrix_scan / housekeeping。
+ */
+__attribute__((weak)) bool suspend_exit_condition(void) {
+    return false;
+}
+
 /** \brief suspend wakeup condition
  *
  * run immediately after wakeup

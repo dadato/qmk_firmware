@@ -1,0 +1,79 @@
+{
+  "case": "B6_timeout",
+  "pass": true,
+  "checks": [
+    {
+      "label": "起始为BLE普通回连态",
+      "pass": true,
+      "detail": "{'mode': 1, 'link': 0, 'intent': 1, 'profile': 1, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 1, 'preferred_profile': 1, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 0, 'batt_pct': 255, 'status_led_key': 5}"
+    },
+    {
+      "label": "长按FN+P进入配对(intent=2)",
+      "pass": true,
+      "detail": "t0=1798477673.4494398"
+    },
+    {
+      "label": "配对中蓝灯4Hz快闪",
+      "pass": true,
+      "detail": "transitions=7 segs=[(0.005, (False, False, True)), (0.105, (False, False, False)), (0.23, (False, False, True)), (0.354, (False, False, False)), (0.478, (False, False, True)), (0.603, (False, False, False)), (0.727, (False, False, True)), (0.853, (False, False, False))]"
+    },
+    {
+      "label": "配对窗口内可发现(名称+0x1812)",
+      "pass": true,
+      "detail": "named=[{'addr': 'C0:16:11:6A:F6:71', 'name': 'GH60-98F0FF-BT1', 'svcs': ['00001812-0000-1000-8000-00805f9b34fb'], 'mfg': {'6': '030080'}, 'rssi': -55}]"
+    },
+    {
+      "label": "配对窗口内PC未自动连接",
+      "pass": true,
+      "detail": "{'exists': True, 'name': 'GH60-98F0FF-BT1', 'paired': False, 'connected': 0}"
+    },
+    {
+      "label": "t+~55s仍处于可发现窗口",
+      "pass": true,
+      "detail": "named=[{'addr': 'C0:16:11:6A:F6:71', 'name': 'GH60-98F0FF-BT1', 'svcs': ['00001812-0000-1000-8000-00805f9b34fb'], 'mfg': {'6': '030080'}, 'rssi': -55}]"
+    },
+    {
+      "label": "约60s后退出配对(intent=1)",
+      "pass": true,
+      "detail": "elapsed=60.1 intent=1"
+    },
+    {
+      "label": "超时时间约60s(55~66s)",
+      "pass": true,
+      "detail": "elapsed=60.14"
+    },
+    {
+      "label": "超时后停止可发现广播",
+      "pass": true,
+      "detail": "named=[]"
+    },
+    {
+      "label": "超时后LED恢复未连接蓝慢闪",
+      "pass": true,
+      "detail": "transitions=3 segs=[(0.005, (False, False, False)), (0.055, (False, False, True)), (0.537, (False, False, False)), (1.041, (False, False, True))]"
+    },
+    {
+      "label": "超时后PC仍未配对/未自动连接",
+      "pass": true,
+      "detail": "{'C014116AF671': {'exists': True, 'name': 'GH60-98F0FF-BT1', 'paired': False, 'connected': 0}, 'C015116AF671': {'exists': True, 'name': 'GH60-98F0FF-BT1', 'paired': False, 'connected': 0}, 'C016116AF671': {'exists': True, 'name': 'GH60-98F0FF-BT1', 'paired': False, 'connected': 0}}"
+    },
+    {
+      "label": "超时后无GH60 HID设备",
+      "pass": true,
+      "detail": "[]"
+    },
+    {
+      "label": "全程无link up",
+      "pass": true,
+      "detail": "1 usb=1 vbus=0 mac=0\r\n[32] [test] mode=2\r\n[33] [pwr] usb suspend\r\n[70] [pwr] usb resume\r\n[263] [wl] ready\r\n[858] [usb] active vbus gone\r\n[1065] [wl] ready\r\n[4100] [key] hold start\r\n[7100] [key] pair\r\n"
+    }
+  ],
+  "notes": [
+    "t+7.6s scan=[{\"addr\": \"C0:16:11:6A:F6:71\", \"name\": \"GH60-98F0FF-BT1\", \"svcs\": [\"00001812-0000-1000-8000-00805f9b34fb\"], \"mfg\": {\"6\": \"030080\"}, \"rssi\": -55}]",
+    "t+55.2s scan=[{\"addr\": \"C0:16:11:6A:F6:71\", \"name\": \"GH60-98F0FF-BT1\", \"svcs\": [\"00001812-0000-1000-8000-00805f9b34fb\"], \"mfg\": {\"6\": \"030080\"}, \"rssi\": -55}, {\"addr\": \"C0:88:40:BF:41:63\", \"name\": \"midea\", \"svcs\": [], \"mfg\": {\"1704\": \"013232303133303439414332363735\"}, \"rssi\": -100}]",
+    "timeout_elapsed=60.14s state={'mode': 1, 'link': 0, 'intent': 1, 'profile': 1, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 1, 'preferred_profile': 1, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 1, 'batt_pct': 255, 'status_led_key': 255}",
+    "t+65.3s scan=[{\"addr\": \"C0:15:11:6A:F6:71\", \"name\": \"\", \"svcs\": [], \"mfg\": {\"6\": \"030080\"}, \"rssi\": -55}, {\"addr\": \"C0:88:40:63:0A:6B\", \"name\": \"midea\", \"svcs\": [], \"mfg\": {\"1704\": \"013338323039323035443930333236\"}, \"rssi\": -100}]",
+    "H2=[32] [boot] GH60 name=GH60-98F0FF mode=1 profile=1 usb=1 vbus=0 mac=0\r\n[32] [test] mode=2\r\n[33] [pwr] usb suspend\r\n[70] [pwr] usb resume\r\n[263] [wl] ready\r\n[858] [usb] active vbus gone\r\n[1065] [wl] ready\r\n[4100] [key] hold start\r\n[7100] [key] pair\r\n"
+  ],
+  "ts": 1798477742.6770606
+}

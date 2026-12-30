@@ -18,5 +18,11 @@
 
 void platform_setup(void) {
     halInit();
+#if defined(SK32F077)
+    /* SK32F077 复位后 FLASH_ECR.EPS 默认 2 KiB 擦除页；统一切到 512 B 页，
+     * 与 bootloader（BootFlash_Init 写 ECR=0）及 EFL/wear-leveling 扇区定义
+     * 保持一致。必须在 keyboard_setup() 的 eeprom_driver_init() 之前完成。 */
+    FLASH->ECR = 0U;
+#endif
     chSysInit();
 }

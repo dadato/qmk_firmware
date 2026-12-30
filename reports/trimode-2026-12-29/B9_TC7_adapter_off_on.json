@@ -1,0 +1,44 @@
+{
+  "case": "B9_TC7_adapter_off_on",
+  "pass": true,
+  "checks": [
+    {
+      "label": "起始已配对并连接",
+      "pass": true,
+      "detail": "last=True"
+    },
+    {
+      "label": "Windows蓝牙适配器已关闭(adapter_enabled=false)",
+      "pass": true,
+      "detail": "[{'name': '蓝牙', 'state': 2, 'status': 1}]"
+    },
+    {
+      "label": "适配器关闭后链路断开且不进入配对",
+      "pass": true,
+      "detail": "elapsed=0.1 state={'mode': 1, 'link': 0, 'intent': 1, 'profile': 1, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 1, 'preferred_profile': 1, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 1, 'batt_pct': 255, 'status_led_key': 255}"
+    },
+    {
+      "label": "Windows蓝牙适配器已重新开启",
+      "pass": true,
+      "detail": "[{'name': '蓝牙', 'state': 1, 'status': 1}]"
+    },
+    {
+      "label": "重新开启蓝牙后自动回连(配对记录未被删除,无需配对)",
+      "pass": true,
+      "detail": "elapsed=3.6s last=True"
+    },
+    {
+      "label": "回连后未进入配对模式",
+      "pass": true,
+      "detail": "{'mode': 1, 'link': 1, 'intent': 0, 'profile': 1, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 1, 'preferred_profile': 1, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 1, 'batt_pct': 255, 'status_led_key': 255}"
+    }
+  ],
+  "notes": [
+    "radio off -> [{'name': '蓝牙', 'state': 2, 'status': 1}]",
+    "radio off scan exception(expected adapter disabled): ('Bluetooth radio is not powered on. Turn on Bluetooth and try again.', <BleakBluetoothNotAvailableReason.POWERED_OFF: 3>)",
+    "radio off win_status={'exists': False}",
+    "radio on -> [{'name': '蓝牙', 'state': 1, 'status': 1}]",
+    "H2=[426496] [wl] link down\r\n[433131] [wl] link up\r\n"
+  ],
+  "ts": 1798478347.073295
+}

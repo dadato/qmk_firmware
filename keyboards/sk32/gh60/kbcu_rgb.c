@@ -31,8 +31,21 @@
 #include "rgb_matrix.h"
 #include "kbcu_gh60.h"
 
+/* 灯位字全 0 表示 R/G/B 占空比全 0，LED 完全熄灭；不能写成 1/255 红色，
+ * 否则 RGB 关闭/超时熄灭后所有灯位都会微亮红灯。 */
+#define KBCU_LED_OFF_WORD 0x00000000u
+
 static uint8_t led_color[RGB_MATRIX_LED_COUNT][3];
 static uint8_t led_word_index[RGB_MATRIX_LED_COUNT];
+
+/*
+ * 矩阵列 -> KBCU 列号（COL 编号）。
+ * 硬件 COL6/COL8 没有引出灯珠，但缓冲里必须占位，因此第 7 列起
+ * COL 编号与矩阵列号不再相等。
+ */
+static const uint8_t kbcu_led_col_index[MATRIX_COLS] = {
+    0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, 13, 14, 15, 16,
+};
 
 static void kbcu_rgb_init(void) {
     memset(led_color, 0, sizeof(led_color));
@@ -44,18 +57,19 @@ static void kbcu_rgb_init(void) {
             if (index >= RGB_MATRIX_LED_COUNT) {
                 continue;
             }
-            for (uint8_t kbcu_col = 0; kbcu_col < KBCU_COL_COUNT; kbcu_col++) {
-                if (kbcu_col_to_matrix[kbcu_col] == col) {
-                    led_word_index[index] = kbcu_col * KBCU_LED_ROWS + row;
-                    break;
-                }
-            }
+            /*
+             * DMA 比列扫描超前一个 burst：COLn 实际取的是 buf[n-1]
+             * （实测 buf[6]->COL7、buf[8]->COL9、buf[15]->COL16、
+             *   buf[16] 回绕到 COL0），所以写帧时要前移一组。
+             */
+            uint8_t kbcu_col = (kbcu_led_col_index[col] + KBCU_COL_COUNT - 1) % KBCU_COL_COUNT;
+            led_word_index[index] = kbcu_col * KBCU_LED_ROWS + row;
         }
     }
 
-    /* 所有灯位先写 mask 字节（亮度屏蔽，0 为最亮），其余字节由 flush 更新 */
+    /* 初始化帧缓冲：全 0 即所有灯位占空比 0，完全熄灭 */
     for (uint8_t i = 0; i < KBCU_LED_FRAME_WORDS; i++) {
-        kbcu_led_frame[i] = (uint32_t)KBCU_LED_MASK << 24;
+        kbcu_led_frame[i] = KBCU_LED_OFF_WORD;
     }
 }
 
@@ -75,13 +89,14 @@ static void kbcu_rgb_set_color_all(uint8_t r, uint8_t g, uint8_t b) {
 }
 
 static void kbcu_rgb_flush(void) {
+    gh60_boost_enable();
     for (int i = 0; i < RGB_MATRIX_LED_COUNT; i++) {
         uint8_t word = led_word_index[i];
         if (word >= KBCU_LED_FRAME_WORDS) {
             continue;
         }
-        kbcu_led_frame[word] = (uint32_t)led_color[i][0] | ((uint32_t)led_color[i][1] << 8) |
-                               ((uint32_t)led_color[i][2] << 16) | ((uint32_t)KBCU_LED_MASK << 24);
+        uint32_t r = led_color[i][0], g = led_color[i][1], b = led_color[i][2];
+        kbcu_led_frame[word] = r | (g << 8) | (b << 16) | ((uint32_t)KBCU_LED_MASK << 24);
     }
 }
 

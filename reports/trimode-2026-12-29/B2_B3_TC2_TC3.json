@@ -1,0 +1,80 @@
+{
+  "case": "B2_B3_TC2_TC3",
+  "pass": true,
+  "checks": [
+    {
+      "label": "起始为BLE普通回连态",
+      "pass": true,
+      "detail": "{'mode': 1, 'link': 0, 'intent': 1, 'profile': 1, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 1, 'preferred_profile': 1, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 0, 'batt_pct': 255, 'status_led_key': 5}"
+    },
+    {
+      "label": "长按FN+P进入配对(intent=2)",
+      "pass": true,
+      "detail": "t0=1798477860.148108"
+    },
+    {
+      "label": "配对中蓝灯4Hz快闪",
+      "pass": true,
+      "detail": "transitions=7"
+    },
+    {
+      "label": "可发现广播含GH60名称+0x1812",
+      "pass": true,
+      "detail": "[{'addr': 'C0:17:11:6A:F6:71', 'name': 'GH60-98F0FF-BT1', 'svcs': ['00001812-0000-1000-8000-00805f9b34fb'], 'mfg': {'6': '030080'}, 'rssi': -56}]"
+    },
+    {
+      "label": "点击前PC未自动配对/连接",
+      "pass": true,
+      "detail": "{'exists': True, 'name': 'GH60-98F0FF-BT1', 'paired': False, 'connected': 0}"
+    },
+    {
+      "label": "点击前无GH60 HID设备",
+      "pass": true,
+      "detail": "[]"
+    },
+    {
+      "label": "UIA在列表中找到并点击GH60",
+      "pass": true,
+      "detail": "S 设置\nNORMALIZE FAIL\nCLOSED OLD DIALOG\nADD BUTTON True\nDIALOG \nBT BUTTON True\nSHOWALL True\nCANDIDATES GH60-98F0FF-BT1: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、\nITEM GH60-98F0FF-BT1: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、\nCLICK 1458,346\n--- dialog texts after click ---\n[Text] 你的设备已准备就绪!\n[Text] GH60-98F0FF-BT1\n[Text] 已连接\n"
+    },
+    {
+      "label": "UIA点击后提示已连接/已准备就绪",
+      "pass": true,
+      "detail": "S 设置\nNORMALIZE FAIL\nCLOSED OLD DIALOG\nADD BUTTON True\nDIALOG \nBT BUTTON True\nSHOWALL True\nCANDIDATES GH60-98F0FF-BT1: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、\nITEM GH60-98F0FF-BT1: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、\nCLICK 1458,346\n--- dialog texts after click ---\n[Text] 你的设备已准备就绪!\n[Text] GH60-98F0FF-BT1\n[Text] 已连接\n"
+    },
+    {
+      "label": "配对成功: WinRT paired+connected 且键盘link=1",
+      "pass": true,
+      "detail": "elapsed=0.1s last=True"
+    },
+    {
+      "label": "配对成功后LED蓝常亮",
+      "pass": true,
+      "detail": "[(0.007, (False, False, True))]"
+    },
+    {
+      "label": "键盘进入已连接态(intent=0,profile=1)",
+      "pass": true,
+      "detail": "{'mode': 1, 'link': 1, 'intent': 0, 'profile': 1, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 1, 'preferred_profile': 1, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 1, 'batt_pct': 255, 'status_led_key': 4}"
+    },
+    {
+      "label": "已生成GH60 BTHLE/HID设备",
+      "pass": true,
+      "detail": "['OK|Bluetooth|GH60-98F0FF-BT1|BTHLE\\\\DEV_C017116AF671\\\\7&A481ED&0&C017116AF671']"
+    },
+    {
+      "label": "H2出现[wl] link up",
+      "pass": true,
+      "detail": "[32] [boot] GH60 name=GH60-98F0FF mode=1 profile=1 usb=1 vbus=0 mac=0\r\n[32] [test] mode=2\r\n[33] [pwr] usb suspend\r\n[70] [pwr] usb resume\r\n[269] [wl] ready\r\n[730] [usb] active vbus gone\r\n[870] [wl] ready\r\n[4100] [key] hold start\r\n[7100] [key] pair\r\n[34366] [wl] link up\r\n"
+    }
+  ],
+  "notes": [
+    "pre-unpair C0:16:11:6A:F6:71 status=0",
+    "scan=[{\"addr\": \"C0:17:11:6A:F6:71\", \"name\": \"GH60-98F0FF-BT1\", \"svcs\": [\"00001812-0000-1000-8000-00805f9b34fb\"], \"mfg\": {\"6\": \"030080\"}, \"rssi\": -56}]",
+    "UIA_FLOW=﻿SETTINGS 设置 | NORMALIZE FAIL | CLOSED OLD DIALOG | ADD BUTTON True | DIALOG  | BT BUTTON True | SHOWALL True | CANDIDATES GH60-98F0FF-BT1: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、 | ITEM GH60-98F0FF-BT1: 类别 未知设备，电池 未知电池使用时间，状态 未配对、、、 | CLICK 1458,346 | --- dialog texts after click --- | [Text] 你的设备已准备就绪! | [Text] GH60-98F0FF-BT1 | [Text] 已连接 | ",
+    "pnp=['OK|Bluetooth|GH60-98F0FF-BT1|BTHLE\\\\DEV_C017116AF671\\\\7&A481ED&0&C017116AF671']",
+    "paired_addr=C0:17:11:6A:F6:71 (0xc017116af671)",
+    "H2=[32] [boot] GH60 name=GH60-98F0FF mode=1 profile=1 usb=1 vbus=0 mac=0\r\n[32] [test] mode=2\r\n[33] [pwr] usb suspend\r\n[70] [pwr] usb resume\r\n[269] [wl] ready\r\n[730] [usb] active vbus gone\r\n[870] [wl] ready\r\n[4100] [key] hold start\r\n[7100] [key] pair\r\n[34366] [wl] link up\r\n"
+  ],
+  "ts": 1798477902.895081
+}

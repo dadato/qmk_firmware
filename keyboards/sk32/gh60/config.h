@@ -44,6 +44,13 @@
 /* 每个灯位字的亮度屏蔽字节（mask）：0 为最亮（厂商 BrightnessMax - 1 - 亮度） */
 #define KBCU_LED_MASK 0x00
 
+/* Flash 擦除页配置为 512 B（platform_setup 写 FLASH->ECR=0），磨损均衡可用
+ * 3 个 512 B 扇区 = 1536 B backing / 768 B logical：4 层 VIA 动态键位表占
+ * 600 B + eeconfig/VIA 头/macro 共 768 B 刚好够用，RAM 缓存从 1024 B 降到
+ * 768 B（省 256 B）。若减少 VIA 层数或不用 VIA 可继续调小。 */
+#define WEAR_LEVELING_BACKING_SIZE 1536
+#define WEAR_LEVELING_LOGICAL_SIZE 768
+
 /* USB 总线挂起时让核心真正进入 Cortex-M0 的 STOP 深睡眠（默认的挂起流程
  * 只是 wait_ms(17) 空转，KBCU 与 DMA 照常运行，挂起功耗几乎不降）。
  * 打开后由 hal_low_power_lld 提供 STOP 进入/恢复，按键活动与 USB resume
@@ -55,8 +62,15 @@
  * 61 颗灯珠按 5 行 x 15 列排布，KBCU 每个 (列, 行) 灯位一个 32 位字，
  * 由 DMA 循环送入，支持逐灯颜色（详见 kbcu_rgb.c）。
  * ------------------------------------------------------------------------- */
+#define ADC_RESOLUTION ADC_CFGR1_RES_12BIT
+#define ADC_SAMPLING_RATE ADC_SMPR_SMP_239P5
+
+/* 有线(USB)模式不做定时无动作熄灭；无线模式的 60s 空闲关灯在 gh60.c 处理，
+ * 不使用 QMK 内置的 RGB_MATRIX_TIMEOUT。 */
 #define RGB_MATRIX_TIMEOUT 0
 #define RGB_MATRIX_SLEEP
+/* 默认全灭：上电不点亮任何灯珠，需要时用 FN + \ 打开（亮度/灯效仍取下面的默认值） */
+#define RGB_MATRIX_DEFAULT_ON false
 #define RGB_MATRIX_MAXIMUM_BRIGHTNESS 250
 #define RGB_MATRIX_DEFAULT_VAL 250
 #define RGB_MATRIX_DEFAULT_SPD 127

@@ -17,6 +17,13 @@
 #pragma once
 
 #include <stdint.h>
+#include <stdbool.h>
+
+void gh60_boost_enable(void);
+void gh60_usb_suspend(bool suspended);
+void gh60_watchdog_feed(void);
+/* 应用 Alt/GUI 交换：有线按 OS_DETECTION 自动判定，无线按手动 Mac 模式 */
+void gh60_apply_host_os_layout(void);
 
 /* =========================================================================
  * SK32 GH60 硬件连接（数据来源：立创EDA 专业版工程

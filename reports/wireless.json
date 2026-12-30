@@ -1,0 +1,69 @@
+{
+  "suite": "wireless",
+  "elf": ".build\\sk32_gh60_selftest_trimode.elf",
+  "probe": null,
+  "expected_mode": "auto",
+  "time": "2026-12-28 19:19:53",
+  "evidence": {
+    "mailbox_addr": "0x20002570",
+    "firmware_mode": 2,
+    "calibration": 983,
+    "hid": "3A27:60A0",
+    "port": "COM12"
+  },
+  "metrics": {
+    "wireless_battery_mv": {
+      "4000": 3998,
+      "3700": 3768
+    }
+  },
+  "cases": [
+    {
+      "id": "ENV-01",
+      "status": "PASS",
+      "detail": "mode=2, mailbox=0x20002570, cal=983",
+      "duration_s": 0.037
+    },
+    {
+      "id": "WL-01",
+      "status": "PASS",
+      "detail": "2G4 mode active and [wl] link up / s_link=1",
+      "duration_s": 4.338
+    },
+    {
+      "id": "WL-02",
+      "status": "PASS",
+      "detail": "2.4G Dongle key injection OK (latency=16.4ms)",
+      "duration_s": 0.056
+    },
+    {
+      "id": "WL-03",
+      "status": "PASS",
+      "detail": "2.4G 4-key combo verified (latency=26.4ms)",
+      "duration_s": 0.081
+    },
+    {
+      "id": "WL-04",
+      "status": "PASS",
+      "detail": "wireless battery/charging events OK, link kept: {4000: 3998, 3700: 3768}",
+      "duration_s": 6.626
+    },
+    {
+      "id": "WL-05",
+      "status": "SKIP",
+      "detail": "WL-05/06 需要烧录 selftest_wireless（MODE=1），本轮仅运行 selftest_trimode",
+      "duration_s": 0.0
+    },
+    {
+      "id": "WL-08",
+      "status": "SKIP",
+      "detail": "WL-08 模组复位/30s 失联恢复为慢测/可选，本轮未执行",
+      "duration_s": 0.0
+    }
+  ],
+  "summary": {
+    "pass": 5,
+    "fail": 0,
+    "skip": 2
+  }
+}

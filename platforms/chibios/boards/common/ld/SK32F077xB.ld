@@ -5,16 +5,16 @@
     application is linked to start at 0x08004000.
 
     Cortex-M0 has no VTOR so the application interrupts are serviced from a
-    copy of the application vector table placed in SRAM.  The first 512 bytes
-    of SRAM (0x20000000 .. 0x200001FF) are therefore reserved: the
-    bootloader copies the vector table there and remaps SRAM via SYSCFG
-    CFGR1 MEM_MODE before jumping to the application.  The QMK
-    application data/BSS/stack start at 0x20000200 to avoid clobbering this
-    region.  The DFU jump magic word lives at 0x200001F0 (still inside the
-    reserved area and above the copied vectors).
+    copy of the application vector table placed in SRAM.  The bootloader
+    copies the first 256 bytes (64 vectors, covers the 48-entry table) to
+    0x20000000..0x200000FF and remaps SRAM via SYSCFG CFGR1 MEM_MODE before
+    jumping to the application.  The QMK application data/BSS/stack start at
+    0x20000100 to avoid clobbering this region.  The DFU jump magic word
+    stays at 0x200001F0 (now inside application RAM, only written right
+    before reset and read by the bootloader before it touches SRAM).
 
     SK32F077 has 10 KB of SRAM: 0x20000000 .. 0x200027FF.  After reserving
-    the 512-byte vector area the application gets 9728 bytes of RAM.
+    the 256-byte vector area the application gets 9728 + 256 = 9984 bytes.
 */
 
 MEMORY
@@ -27,7 +27,7 @@ MEMORY
     flash5 (rx) : org = 0x00000000, len = 0
     flash6 (rx) : org = 0x00000000, len = 0
     flash7 (rx) : org = 0x00000000, len = 0
-    ram0   (wx) : org = 0x20000200, len = 9728
+    ram0   (wx) : org = 0x20000100, len = 9984
     ram1   (wx) : org = 0x00000000, len = 0
     ram2   (wx) : org = 0x00000000, len = 0
     ram3   (wx) : org = 0x00000000, len = 0

@@ -1,30 +1,32 @@
 /*
-    3Think SK32F077x8 (64 KB) memory setup with a 16 KB "sk32duino" bootloader.
+    3Think SK32F077x8 (64 KB) memory setup with an 11 KB IAP bootloader.
 
-    The bootloader occupies flash0 at 0x08000000 .. 0x08003FFF.  The QMK
-    application is linked to start at 0x08004000.  This 64 KB-capacity image
+    The bootloader (sk_-boot_-tool) occupies 0x08000000 .. 0x08002BFF: 10 KB of
+    code plus the 512-byte status page at 0x08002A00, which shares the 2 KB
+    erase page 0x08002800 .. 0x08002FFF with the first application block.  The
+    QMK application is linked to start at 0x08002C00.  This 64 KB-capacity image
     may also run on a 128 KB SK32F077: it simply uses only the low 64 KB.
 
-    The application area is capped at 46 KB (0x08004000 .. 0x0800F7FF) so the
+    The application area is capped at 51 KB (0x08002C00 .. 0x0800F7FF) so the
     2 KB EEPROM wear-leveling tail page at 0x0800F800 .. 0x0800FFFF (the last
     2 KB page of the 64 KB device) is left untouched by the application.
 
     Cortex-M0 has no VTOR so the application interrupts are serviced from a
-    copy of the application vector table placed in SRAM.  The first 512 bytes
-    of SRAM (0x20000000 .. 0x200001FF) are therefore reserved: the
-    bootloader copies the vector table there and remaps SRAM via SYSCFG
-    CFGR1 MEM_MODE before jumping to the application.  The QMK
-    application data/BSS/stack start at 0x20000200 to avoid clobbering this
-    region.  The DFU jump magic word lives at 0x200001F0 (still inside the
-    reserved area and above the copied vectors).
+    copy of the application vector table placed in SRAM.  The bootloader
+    copies the first 256 bytes (64 vectors, covers the 48-entry table) to
+    0x20000000..0x200000FF and remaps SRAM via SYSCFG CFGR1 MEM_MODE before
+    jumping to the application.  The QMK application data/BSS/stack start at
+    0x20000100 to avoid clobbering this region.  The DFU jump magic word
+    stays at 0x200001F0 (now inside application RAM, only written right
+    before reset and read by the bootloader before it touches SRAM).
 
     SK32 has 10 KB of SRAM: 0x20000000 .. 0x200027FF.  After reserving
-    the 512-byte vector area the application gets 9728 bytes of RAM.
+    the 256-byte vector area the application gets 9728 + 256 = 9984 bytes.
 */
 
 MEMORY
 {
-    flash0 (rx) : org = 0x08004000, len = 46k
+    flash0 (rx) : org = 0x08002C00, len = 51k
     flash1 (rx) : org = 0x00000000, len = 0
     flash2 (rx) : org = 0x00000000, len = 0
     flash3 (rx) : org = 0x00000000, len = 0
@@ -32,7 +34,7 @@ MEMORY
     flash5 (rx) : org = 0x00000000, len = 0
     flash6 (rx) : org = 0x00000000, len = 0
     flash7 (rx) : org = 0x00000000, len = 0
-    ram0   (wx) : org = 0x20000200, len = 9728
+    ram0   (wx) : org = 0x20000100, len = 9984
     ram1   (wx) : org = 0x00000000, len = 0
     ram2   (wx) : org = 0x00000000, len = 0
     ram3   (wx) : org = 0x00000000, len = 0

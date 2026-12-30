@@ -1,0 +1,40 @@
+{
+  "case": "B4_TC4_autoreconnect",
+  "pass": true,
+  "checks": [
+    {
+      "label": "键盘重启后自动回连(<20s, 无需配对)",
+      "pass": true,
+      "detail": "elapsed=1.9s last=True"
+    },
+    {
+      "label": "回连后intent非配对",
+      "pass": true,
+      "detail": "{'mode': 1, 'link': 1, 'intent': 1, 'profile': 1, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 1, 'preferred_profile': 1, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 0, 'batt_pct': 255, 'status_led_key': 4}"
+    },
+    {
+      "label": "回连过程未进入配对模式(pending_pair=0)",
+      "pass": true,
+      "detail": "{'mode': 1, 'link': 1, 'intent': 1, 'profile': 1, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 1, 'preferred_profile': 1, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 0, 'batt_pct': 255, 'status_led_key': 4}"
+    },
+    {
+      "label": "模组重启后自动回连(<20s)",
+      "pass": true,
+      "detail": "elapsed=2.3s last=True"
+    },
+    {
+      "label": "H2记录模组重启后link up",
+      "pass": true,
+      "detail": "[3706] [wl] comm lost, restart in 30s\r\n[4222] [wl] link down\r\n[4408] [wl] link up\r\n"
+    },
+    {
+      "label": "模组重启回连后intent非配对",
+      "pass": true,
+      "detail": "{'mode': 1, 'link': 1, 'intent': 0, 'profile': 1, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 1, 'preferred_profile': 1, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 0, 'batt_pct': 255, 'status_led_key': 4}"
+    }
+  ],
+  "notes": [
+    "H2=[3706] [wl] comm lost, restart in 30s\r\n[4222] [wl] link down\r\n[4408] [wl] link up\r\n"
+  ],
+  "ts": 1798477920.6080034
+}

@@ -7,6 +7,11 @@ void suspend_power_down(void);
 bool suspend_wakeup_condition(void);
 void suspend_wakeup_init(void);
 
+/* 挂起循环是否应提前退出。
+ * 由板级实现：当判定 USB 总线虽处于挂起、但实际已无主机（拔线/主机不再
+ * 应答）时返回 true，主循环据此退出阻塞的挂起循环并继续执行任务。 */
+bool suspend_exit_condition(void);
+
 void suspend_wakeup_init_user(void);
 void suspend_wakeup_init_kb(void);
 void suspend_wakeup_init_quantum(void);

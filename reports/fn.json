@@ -1,0 +1,34 @@
+{
+  "suite": "fn",
+  "elf": ".build\\sk32_gh60_selftest_trimode.elf",
+  "probe": null,
+  "expected_mode": "auto",
+  "time": "2026-12-28 19:20:11",
+  "evidence": {
+    "mailbox_addr": "0x20002570",
+    "firmware_mode": 2,
+    "calibration": 983,
+    "hid": "3A27:60A0",
+    "port": "COM12"
+  },
+  "metrics": {},
+  "cases": [
+    {
+      "id": "ENV-01",
+      "status": "PASS",
+      "detail": "mode=2, mailbox=0x20002570, cal=983",
+      "duration_s": 0.035
+    },
+    {
+      "id": "LAY-01",
+      "status": "PASS",
+      "detail": "FN layer F1 + base layer 1 OK",
+      "duration_s": 0.746
+    }
+  ],
+  "summary": {
+    "pass": 2,
+    "fail": 0,
+    "skip": 0
+  }
+}

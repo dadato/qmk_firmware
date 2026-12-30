@@ -1,0 +1,52 @@
+{
+  "case": "G3_TC10_24g_repair_dongle_replug",
+  "pass": true,
+  "checks": [
+    {
+      "label": "起始2.4G已连接",
+      "pass": true,
+      "detail": "state={'mode': 3, 'link': 1, 'intent': 0, 'profile': 2, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 1, 'tx_err': 0, 'preferred_mode': 2, 'preferred_profile': 2, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 1, 'batt_pct': 255, 'status_led_key': 7}"
+    },
+    {
+      "label": "长按FN+P进入2.4G配对(pair触发)",
+      "pass": true,
+      "detail": "saw_intent2=False log=[103506] [key] hold start\r\n[106506] [key] pair\r\n"
+    },
+    {
+      "label": "配对期间接收器USB重新插拔完成",
+      "pass": true,
+      "detail": "USB\\VID_3A27&PID_FFC0\\715E7A395600"
+    },
+    {
+      "label": "2.4G重新对码后恢复连接",
+      "pass": true,
+      "detail": "elapsed=0.1s state={'mode': 3, 'link': 1, 'intent': 0, 'profile': 2, 'pending_pair': 0, 'mode_pending': 0, 'wireless_path': 1, 'tx_count': 0, 'tx_err': 0, 'preferred_mode': 2, 'preferred_profile': 2, 'sleeping': 0, 'hold_held': 0, 'hold_fired': 1, 'batt_pct': 255, 'status_led_key': 7}"
+    },
+    {
+      "label": "H2无0x07错误",
+      "pass": true,
+      "detail": "[103506] [key] hold start\r\n[106506] [key] pair\r\n"
+    },
+    {
+      "label": "2.4G重新对码后Dongle HID正常",
+      "pass": true,
+      "detail": "watching 3A27:FFC0 for 3.0s ...\n[668286.036] boot usages={0x29}\n[668286.110] boot usages={}\n"
+    },
+    {
+      "label": "2.4G对码未调用电脑蓝牙配对(无已配对GH60)",
+      "pass": true,
+      "detail": "{}"
+    },
+    {
+      "label": "2.4G对码不出现在电脑蓝牙扫描列表",
+      "pass": true,
+      "detail": "[]"
+    }
+  ],
+  "notes": [
+    "dongle restart rc=0 out=Microsoft PnP Utility\n\nRestarting device:         USB\\VID_3A27&PID_FFC0\\715E7A395600\nDevice restarted successfully.",
+    "HID monitor(2.4G re-pair)='watching 3A27:FFC0 for 3.0s ...\\n[668286.036] boot usages={0x29}\\n[668286.110] boot usages={}'",
+    "H2=[103506] [key] hold start\r\n[106506] [key] pair\r\n"
+  ],
+  "ts": 1798478942.3832834
+}

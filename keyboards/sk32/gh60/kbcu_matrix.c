@@ -33,6 +33,7 @@
 #include "hal.h"
 #include "hal_kbcu_lld.h"
 #include "kbcu_gh60.h"
+#include "gh60_test.h"
 
 /* 物理列 → 矩阵列：物理列 6（PA13/SWDIO）与 8（PA14/SWCLK）被调试口占用 */
 const uint8_t kbcu_col_to_matrix[KBCU_COL_COUNT] = {
@@ -119,6 +120,18 @@ static void set_drive_level(GPIO_TypeDef *port, uint8_t pad, uint32_t level) {
     *dcr                     = (*dcr & ~(0xFU << shift)) | ((level & 0xFU) << shift);
 }
 
+/* 复用输出 → 普通推挽输出：先清 ODR、清 AFR，再切 MODER。
+ * palSetPadMode() 对非复用模式是"先切 MODER 再写 AFR"，引脚切到 GPIO 瞬间
+ * 仍带着旧复用号，会被残留的外设输出带出毛刺，所以这里自己按先 AFR 后
+ * MODER 的顺序处理。 */
+static void pin_to_output_low(GPIO_TypeDef *port, uint8_t pad) {
+    uint32_t shift = (uint32_t)(pad & 7U) * 4U;
+
+    palClearPad(port, pad);
+    port->AFR[pad >> 3U] &= ~(0xFU << shift);
+    palSetPadMode(port, pad, PAL_MODE_OUTPUT_PUSHPULL);
+}
+
 static const KBCUConfig kbcu_config = {
     .columns_num             = KBCU_COLUMNS_NUM,
     .columns_cycle_value     = KBCU_COLUMNS_CYCLE_VALUE,
@@ -150,10 +163,10 @@ static void kbcu_drive_config(void) {
         set_drive_level(kbcu_col_pins[i].port, kbcu_col_pins[i].pad, KBCU_DRIVE_LEVEL_MAX);
     }
     for (size_t i = 0; i < sizeof(kbcu_led_pins) / sizeof(kbcu_led_pins[0]); i++) {
-        if ((i % 3U) == 0U) {
-            continue; /* ROWn_R，按需求保持默认驱动能力 */
-        }
-        set_drive_level(kbcu_led_pins[i].port, kbcu_led_pins[i].pad, KBCU_DRIVE_LEVEL_MAX);
+        /* ROWn_R 保持等级 0，G/B 用最强等级 7，用于均衡 RGB 色温；每次启动
+         * 显式写回，确保唤醒后恢复同一组驱动等级。 */
+        set_drive_level(kbcu_led_pins[i].port, kbcu_led_pins[i].pad,
+                        ((i % 3U) == 0U) ? 0U : KBCU_DRIVE_LEVEL_MAX);
     }
 }
 
@@ -226,14 +239,16 @@ void kbcu_suspend_enter(void) {
     /* 全部 35 个 KBCU 引脚改回普通 IO：
      *   LED 行（ROWx_R/G/B）输出低 —— 灯珠阳极无电压，彻底不亮；
      *   COL 列输出低 —— 所有列同时“选中”，任意按键都能把对应行拉低；
-     *   KEY 行带上拉输入 —— 未按键时读高，按下被列线拉低。 */
+     *   KEY 行带上拉输入 —— 未按键时读高，按下被列线拉低。
+     *
+     * 这里只切换引脚模式和电平，不改 DCR：ROWn_R 保持 0、G/B 行与 COL 保持 7
+     * 是运行期均衡色温的设计，挂起期间保持原样，唤醒后 kbcu_drive_config()
+     * 也会再写回同一组等级。ODR/AFR/MODER 的切换顺序见 pin_to_output_low()。 */
     for (size_t i = 0; i < sizeof(kbcu_led_pins) / sizeof(kbcu_led_pins[0]); i++) {
-        palSetPadMode(kbcu_led_pins[i].port, kbcu_led_pins[i].pad, PAL_MODE_OUTPUT_PUSHPULL);
-        palClearPad(kbcu_led_pins[i].port, kbcu_led_pins[i].pad);
+        pin_to_output_low(kbcu_led_pins[i].port, kbcu_led_pins[i].pad);
     }
     for (size_t i = 0; i < sizeof(kbcu_col_pins) / sizeof(kbcu_col_pins[0]); i++) {
-        palSetPadMode(kbcu_col_pins[i].port, kbcu_col_pins[i].pad, PAL_MODE_OUTPUT_PUSHPULL);
-        palClearPad(kbcu_col_pins[i].port, kbcu_col_pins[i].pad);
+        pin_to_output_low(kbcu_col_pins[i].port, kbcu_col_pins[i].pad);
     }
 
     /* KEY 行改成带上拉的普通输入，并把每条线路由到自己的端口
@@ -259,8 +274,13 @@ void kbcu_suspend_enter(void) {
     EXTI->EMR |= mask;
     EXTI->IMR |= mask;
 
-    /* 丢掉挂起前残留的沿，避免第一次 WFE 立刻被旧事件唤醒 */
+    /* 丢弃挂起前残留的沿，避免第一次 WFE 立刻被旧事件唤醒 */
     EXTI->PR = mask;
+
+    /* 上拉建立时间：行线上挂着 15 条列线与二极管，内部上拉（数十 kΩ）
+     * 把线拉回高电平需要毫秒级时间。若切换后立刻采样会读回低电平，
+     * 被误判成“有键按下”，进而误唤醒主机（表现为主机反复 resume/复位）。 */
+    wait_ms(3);
 }
 
 uint32_t kbcu_suspend_keys_down(void) {
@@ -298,6 +318,11 @@ bool matrix_scan_custom(matrix_row_t current_matrix[]) {
     kbcu_lld_read_ksr(ksr);
 
     bool changed = false;
+#if GH60_TEST_ACTIVE
+    /* 测试固件：SWD 邮箱置位的矩阵位叠加到 KBCU 扫描结果上（走真实防抖/keymap 路径） */
+    const bool test_magic_ok = (gh60_test_mb.magic == GH60_TEST_MAGIC);
+    const matrix_row_t test_col_mask = (matrix_row_t)((1UL << MATRIX_COLS) - 1UL);
+#endif
 
     for (uint8_t row = 0; row < KBCU_ROW_COUNT; row++) {
         matrix_row_t row_bits = 0;
@@ -311,6 +336,12 @@ bool matrix_scan_custom(matrix_row_t current_matrix[]) {
                 row_bits |= (matrix_row_t)1 << matrix_col;
             }
         }
+
+#if GH60_TEST_ACTIVE
+        if (test_magic_ok) {
+            row_bits |= (matrix_row_t)(gh60_test_mb.keys[row] & test_col_mask);
+        }
+#endif
 
         if (row_bits != current_matrix[row]) {
             current_matrix[row] = row_bits;

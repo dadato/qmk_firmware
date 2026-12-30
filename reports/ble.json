@@ -1,0 +1,81 @@
+{
+  "suite": "ble",
+  "firmware": "selftest_trimode",
+  "time": "2026-12-28 20:37",
+  "device": {
+    "ble_name": "GH60-98F0FF-BT1",
+    "address": "C0:10:11:6A:F6:71",
+    "advertised_uuid": "00001812-0000-1000-8000-00805f9b34fb",
+    "rssi_dbm": -41
+  },
+  "cases": [
+    {
+      "id": "BLE-01",
+      "status": "PASS",
+      "detail": "FN+(1,6) WB_KC_BLE -> H2 [key] mode BLE; module advertises GH60-98F0FF-BT1 (identity sync now completes) with HID UUID 0x1812"
+    },
+    {
+      "id": "BLE-02",
+      "status": "PASS",
+      "detail": "After clearing stale module bond (FN+(3,7) WB_UNPAIR), Windows Settings Add device -> Bluetooth -> GH60-98F0FF-BT1 paired: '你的设备已准备就绪 / 已连接'; H2 [wl] link up; PnP BTHLE\\DEV_C010116AF671"
+    },
+    {
+      "id": "BLE-03",
+      "status": "PASS",
+      "detail": "HOGP HID enumerated: BTHLEDEVICE\\{00001812-...} HIDClass devices + HID Keyboard Device COL01/COL05, HID-compliant mouse COL02, consumer COL03, system COL04, vendor collection; WinRT GATT status=0 services=7 (1800/1801/180A/180F/1812 x2/FFF0), MTU 247"
+    },
+    {
+      "id": "BLE-04",
+      "status": "PASS",
+      "detail": "BLE HID key injection verified via Windows Raw Input (device ...C010116AF671&Col01): (0,0)=Esc -> usage 0x29 DOWN/UP; (1,3)=W -> usage 0x1A DOWN/UP after clean module reflash"
+    },
+    {
+      "id": "BLE-05",
+      "status": "PASS",
+      "detail": "BAS 0x2A19 read 0x64(100%); WinRT CCC notify subscribed; SWD battery override 3600mV -> module notified 0x14(20%) repeatedly"
+    },
+    {
+      "id": "BLE-06",
+      "status": "PASS",
+      "detail": "bleak direct GATT: DIS 0x2A29='SK32', 0x2A24='GH60 Trimode', 0x2A25='1.0.0.0-LE', 0x2A26='0.1.0', PnP 0x2A50=3A27:FFC0; link held 8s, module did not reboot, no BOOT log"
+    },
+    {
+      "id": "BLE-07",
+      "status": "PASS",
+      "detail": "Stability: 12-15s idle H2 log 0 bytes (no [wl] error 0x07, no ~6s link down/up cycle); after module full-image reflash Windows auto-reconnected (H2/wb s_link=1, WinRT conn=1) and HID injection still worked"
+    },
+    {
+      "id": "BLE-08",
+      "status": "PASS",
+      "detail": "Host deletes pairing (WinRT UnpairAsync status=0): paired=False conn=0, PnP GH60 devices=0; keyboard not discoverable in Add-device list and does not auto-reconnect (expected mainstream behavior). Press pair key (FN+WB_PAIR) -> LED fast blink 4Hz, pairing advert address generation C0:10->C0:11"
+    },
+    {
+      "id": "BLE-09",
+      "status": "PASS",
+      "detail": "After host delete, press pair key (FN+WB_PAIR) only: pairing advert C0:11:11:6A:F6:71; Windows Add device -> Bluetooth -> click GH60-98F0FF-BT1 once -> paired successfully (ready/connected) with NO clear-binding action; WinRT new addr paired=True conn=1; PnP BTHLE + BTHLEDEVICE{1812} + HID Keyboard Device all OK. Earlier try-reconnect failure was stale Window list entry / pairing-window timing, not stale bond."
+    }
+  ],
+  "metrics": {
+    "ble_link_up_down_cycle_s": 0,
+    "h2_error_0x07_count_after_fix": 0,
+    "winrt_gatt_status": 0,
+    "winrt_gatt_services": 7,
+    "mtu": 247,
+    "module_fw_sha": "bridge_module.bin 157828 bytes",
+    "h2_idle_log_bytes_15s": 0,
+    "host_delete_auto_reconnect_observed": false,
+    "host_delete_watch_s": 12
+  },
+  "root_causes": [
+    "Module firmware: GATT READ/WRITE callbacks in hid_service.c / dev_info_service.c / vendor batt_service.c called blocking co_printf/show_reg in stack callback context -> TX wait deadlock -> WDT reset about 4.8s after any DIS/BAS/Report Map read (Windows GATT discovery/HOGP aborted). Removed all blocking logs from those callbacks.",
+    "QMK client wb_kbd.c: identity sync sent USB config commands (SET_USB_IDS/SET_USB_MANUFACTURER/SET_USB_NAME) in BLE mode; module rejects them with ACK status 0x07 (USB config only allowed in 2G4+linked), so sync restarted from step 0 forever and spammed [wl] error 0x07. Limited USB config requests to wb_mode()==WB_MODE_2G4 && wb_linked(), reset sync state on mode/link edge.",
+    "Pairing failure after Windows unpair: module still held the old BLE bond for channel (platform_ble_can_pairing()=false without LINK_INTENT_PAIRING), so Windows UI pairing showed '请尝试重新连接设备'. Clearing the module bond with FN+(3,7) WB_UNPAIR before pairing resolved it."
+  ],
+  "notes": [
+    "Fixed module full image: wireless-firmware/bridge_fw/build/full-fr2012a/module_full_fix.bin (190596 bytes = boot_dongle_pad 0x7000 + state page 0x1000 + bridge_module.bin 157828), flashed via F4 tool COM11/UART3.",
+    "Rebuilt SK32 selftest_trimode (build with -e SKIP_GIT=yes after removing stale .git/index.lock) flashed at 0x08000000; H2 [wl] error 0x07 no longer appears.",
+    "Windows UI pairing required because WinRT PairAsync previously returned FAILED(19); module log capture uses F4 tool COM11 mapped to UART5 @921600 (PA5).",
+    "睡眠/唤醒 2s 循环修复：gh60.c 修复测试固件 kbcu 误判唤醒、唤醒后重置 QMK 活动时间、PB6 CHRG 抖动 1s 滤波、充电/VBUS 在位不入睡；固件 56228B 已烧录并验证。",
+    "2026-12-28 复测确认市面常规配对逻辑：主机删除配对后键盘不可被发现/不自动回连；按配对键 FN+WB_PAIR 进入快闪可发现配对广播（地址代数+1），电脑设置里手动点一次连接即可，无需清绑定。WB_UNPAIR 已移除。"
+  ]
+}
