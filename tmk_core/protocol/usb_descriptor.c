@@ -1378,6 +1378,17 @@ uint16_t get_usb_descriptor(const uint16_t wValue, const uint16_t wIndex, const 
 #endif
             }
 
+            /* 同报告描述符：HID 描述符请求也不能回 STALL，否则该接口会被判成未知设备 */
+            if (Address == NULL) {
+#if defined(SHARED_EP_ENABLE)
+                Address = &ConfigurationDescriptor.Shared_HID;
+                Size    = sizeof(USB_HID_Descriptor_HID_t);
+#elif !defined(KEYBOARD_SHARED_EP)
+                Address = &ConfigurationDescriptor.Keyboard_HID;
+                Size    = sizeof(USB_HID_Descriptor_HID_t);
+#endif
+            }
+
             break;
         case HID_DTYPE_Report:
             switch (wIndex) {
@@ -1439,6 +1450,21 @@ uint16_t get_usb_descriptor(const uint16_t wValue, const uint16_t wIndex, const 
                     Address = &DigitizerReport;
                     Size    = sizeof(DigitizerReport);
                     break;
+#endif
+            }
+
+            /* 兜底：主机可能带着上一次会话缓存的接口号来请求报告描述符（接口号在
+             * 两次枚举之间发生变化时就会这样），返回 NULL 会让设备回 STALL。
+             * 报告描述符请求一旦被 STALL，Windows 会把整个 HID 子设备判成
+             * “Unknown USB Device (Device Descriptor Request Failed)”，只能拔插恢复。
+             * 这里退回公共接口的描述符，保证控制传输一定能正常完成。 */
+            if (Address == NULL) {
+#if defined(SHARED_EP_ENABLE)
+                Address = &SharedReport;
+                Size    = sizeof(SharedReport);
+#elif !defined(KEYBOARD_SHARED_EP)
+                Address = &KeyboardReport;
+                Size    = sizeof(KeyboardReport);
 #endif
             }
 

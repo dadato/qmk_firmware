@@ -105,6 +105,9 @@ void gh60_apply_host_os_layout(void) {
  * 判定无主机并退出挂起循环，交由无线会话回落。ACTIVE 下按毫秒去抖，
  * 拔线后必须收到新的配置/恢复事件，不能仅凭 VBUS 再次变高恢复 USB 优先。 */
 #define GH60_VBUS_LOST_PASSES 3U /* 一轮 ≈ wait_ms(17) + 一个 STOP 窗口，去抖约 50ms */
+#define GH60_USB_ABSENT_HOLDOFF_MS 300U /* USB 在位判定离线保持，过滤主机瞬时复位 READY 抖动 */
+#define GH60_USB_ENUM_RETRY_MS 400U     /* 上电后迟迟不配置时的重枚举间隔 */
+#define GH60_USB_ENUM_RETRY_MAX 4U      /* 重枚举次数上限，避免无限断连 */
 
 static bool     s_usb_host_lost;
 static bool     s_usb_suspending;
@@ -152,6 +155,13 @@ static bool gh60_usb_present(void) {
     /* 无线测试模式：USB 一律视为不在位，走无线主机驱动并跳过 USB 挂起/优先路径 */
     return false;
 #else
+    /* 主机侧会周期性把已枚举设备打回 USB_READY（软件复位后未重新配置），
+     * 若直接把 READY 当“不在位”，无线模块会被反复断电重启、指示灯来回闪。
+     * 这里加离线保持：一旦判定在位，离线结论必须持续 GH60_USB_ABSENT_HOLDOFF_MS 才生效。 */
+    static bool     absent_pending;
+    static bool     last_present;
+    static uint32_t absent_since;
+    bool            present;
     if (USBD1.state == USB_ACTIVE) {
         if (!gh60_vbus_present()) {
             if (!s_vbus_missing) {
@@ -163,7 +173,8 @@ static bool gh60_usb_present(void) {
                 s_usb_host_lost = true;
                 s_usb_reenumerated = false;
             }
-            return !s_usb_host_lost;
+            present = !s_usb_host_lost;
+            goto holdoff;
         }
         s_vbus_missing = false;
         s_usb_suspending     = false;
@@ -181,17 +192,33 @@ static bool gh60_usb_present(void) {
                 return true;
             }
 #endif
-            if (!s_usb_reenumerated) { return false; }
+            if (!s_usb_reenumerated) {
+                present = false;
+                goto holdoff;
+            }
             s_usb_host_lost = false;
             gh60_logf("[usb] host back");
         }
-        return true;
+        present = true;
+        goto holdoff;
     }
     s_vbus_missing = false;
-    if (s_usb_host_lost) {
-        return false;
+    present        = !s_usb_host_lost && (USBD1.state == USB_SUSPENDED);
+holdoff:
+    if (present) {
+        absent_pending = false;
+        last_present   = true;
+        return true;
     }
-    return USBD1.state == USB_SUSPENDED;
+    if (!absent_pending) {
+        absent_pending = true;
+        absent_since   = timer_read32();
+    }
+    if (last_present && timer_elapsed32(absent_since) < GH60_USB_ABSENT_HOLDOFF_MS) {
+        return true;
+    }
+    last_present = false;
+    return false;
 #endif
 }
 
@@ -202,6 +229,40 @@ bool gh60_test_via_usb_allowed(void) {
     return gh60_usb_present();
 }
 #endif
+
+/* USB 枚举兜底：主机的端口可能停在上一次会话的挂起态（软件复位/DAP 复位运行时
+ * 尤其常见），此时设备一上电就收到 SUSPEND，永远等不到 SOF，枚举走不完，
+ * 表现为“经常枚举不成功、要拔插一次才能用”。
+ * 上电后若一直没进过 CONFIGURED，就主动断开再连上 D+，给主机一次新的插入
+ * 事件强制重新枚举；成功后不再干预（之后的挂起由 kbcu_suspend 逻辑处理）。 */
+static void gh60_usb_enum_recover(void) {
+    static bool     started;
+    static bool     ever_configured;
+    static uint32_t last_try;
+    static uint8_t  tries;
+
+    if (USBD1.state == USB_ACTIVE) {
+        ever_configured = true;
+        return;
+    }
+    if (!started) {
+        started  = true;
+        last_try = timer_read32();
+        return;
+    }
+    if (ever_configured || tries >= GH60_USB_ENUM_RETRY_MAX) {
+        return;
+    }
+    if (timer_elapsed32(last_try) < GH60_USB_ENUM_RETRY_MS) {
+        return;
+    }
+    last_try = timer_read32();
+    tries++;
+    gh60_logf("[usb] enum retry %u state=%u", (unsigned)tries, (unsigned)USBD1.state);
+    usb_lld_disconnect_bus(&USBD1);
+    wait_ms(30);
+    usb_lld_connect_bus(&USBD1);
+}
 
 /* 无线模式空闲 60s 后关灯；USB 有线模式不做定时无动作熄灭，保持常亮 */
 #define GH60_RGB_IDLE_TIMEOUT_MS 60000U
@@ -234,6 +295,7 @@ enum {
 };
 static uint8_t status_led_key = 0xFF;
 static uint32_t status_led_key_at;
+static uint8_t vbus_last = 0xFF;
 
 static const WDGConfig watchdog_config = {
     .pr = SK32_IWDG_PR_DIV256,
@@ -284,7 +346,7 @@ static void sleep_enter(void) {
     palClearLine(PC13);
     palClearLine(PC14);
     palClearLine(PC15);
-#if !GH60_TEST_ACTIVE
+#if !GH60_TEST_ACTIVE && !defined(GH60_USB_ONLY)
     kbcu_suspend_enter();
 #endif
 }
@@ -292,7 +354,7 @@ static void sleep_enter(void) {
 static void sleep_leave(void) {
     gh60_boost_enable();
     if (sleeping) {
-#if !GH60_TEST_ACTIVE
+#if !GH60_TEST_ACTIVE && !defined(GH60_USB_ONLY)
         kbcu_suspend_leave();
 #endif
         sleeping = false;
@@ -429,8 +491,36 @@ static bool battery_sample(uint16_t *mv, uint8_t *pct, bool *charging) {
     return true;
 }
 
+static const char *status_led_name(uint8_t key) {
+    switch (key) {
+        case LED_KEY_CHARGING:
+            return "charging";
+        case LED_KEY_LOW_BATT:
+            return "low-batt";
+        case LED_KEY_BLE_PAIRING:
+            return "ble-pairing";
+        case LED_KEY_BLE_LINKED:
+            return "ble-linked";
+        case LED_KEY_BLE_DISCONN:
+            return "ble-broadcast";
+        case LED_KEY_2G4_PAIRING:
+            return "2g4-pairing";
+        case LED_KEY_2G4_LINKED:
+            return "2g4-linked";
+        case LED_KEY_2G4_DISCONN:
+            return "2g4-search";
+        case LED_KEY_USB:
+            return "usb";
+        default:
+            return "off";
+    }
+}
+
 static void status_led_update(const wb_kbd_snapshot_t *state) {
     if (sleeping || usb_suspended || state->power != WB_KBD_POWER_ACTIVE) {
+        if (status_led_key != 0xFF) {
+            gh60_logf("[led] off (%s)", sleeping ? "sleep" : usb_suspended ? "usb suspend" : "power");
+        }
         status_led_key = 0xFF;
         palWriteLine(PC13, false);
         palWriteLine(PC14, false);
@@ -456,6 +546,7 @@ static void status_led_update(const wb_kbd_snapshot_t *state) {
     if (key != status_led_key) {
         status_led_key = key;
         status_led_key_at = now;
+        gh60_logf("[led] %s", status_led_name(key));
     }
     bool steady = timer_elapsed32(status_led_key_at) < 15000;
     bool fast = (now / 125) & 1;
@@ -647,8 +738,13 @@ static const wb_kbd_cfg_t wireless_config = {
 };
 
 void keyboard_pre_init_kb(void) {
-    /* 让调试器在 STOP 期间仍能访问 AHB/SWD（若芯片支持 DBG_STOP 写保留） */
+#if GH60_TEST_ACTIVE
+    /* DBG_STOP 让调试逻辑在深睡期间继续走时钟，量产会多出一份常驻静态电流，
+     * 因此只在测试固件置位（SWD 邮箱需要主控在 STOP 中仍可被访问）。
+     * 低功耗驱动的 STOP 入口里还有一处同名配置，由 SK32_STOP_KEEP_DBG_CLOCK
+     * 控制，量产固件同样保持关闭。 */
     DBGMCU->CR |= DBGMCU_CR_DBG_STOP;
+#endif
     palSetLine(PF0);
     palSetLineMode(PF0, PAL_MODE_OUTPUT_PUSHPULL);
     palClearLine(PC2);
@@ -674,6 +770,8 @@ void eeconfig_init_kb(void) {
 
 void keyboard_post_init_kb(void) {
     gh60_log_init();
+    /* 上电第一时间打印 VBUS / USB 读取值，便于对照上电指示灯（黄灯/蓝灯）序列 */
+    gh60_logf("[vbus] power-up vbus=%u usb=%u", gh60_vbus_present() ? 1U : 0U, gh60_usb_present() ? 1U : 0U);
     /* 默认全灭：EEPROM 里可能残留 enabled=1 与旧灯效，这里每次上电都关掉且不写
      * EEPROM；需要时用 FN + \ （RM_TOGG）临时打开。 */
     rgb_matrix_disable_noeeprom();
@@ -686,8 +784,12 @@ void keyboard_post_init_kb(void) {
     }
     gh60_update_ble_name();
     gh60_load_mac_mode();
+#ifndef GH60_USB_ONLY
     wb_kbd_init(&wireless, &wireless_config);
     wb_kbd_restore(&wireless, preferred_mode, preferred_profile);
+#else
+    (void)wireless_config; /* 台架对照固件不启动无线模块，显式引用避免 -Werror */
+#endif
     wdgStart(&WDGD1, &watchdog_config);
     gh60_apply_host_os_layout();
     gh60_logf("[boot] GH60 name=%s mode=%u profile=%u usb=%u vbus=%u mac=%u", ble_name_buf, preferred_mode, preferred_profile, gh60_usb_present() ? 1U : 0U, gh60_vbus_present() ? 1U : 0U, mac_mode ? 1U : 0U);
@@ -834,9 +936,65 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
     return process_record_user(keycode, record);
 }
 
+#if defined(SK32_USB_TRACE)
+/* USB LLD 事件环：ISR 只往环里写（写满覆盖最旧），健康枚举时这里什么都不做，
+ * 因为持续往 H2 口打印本身会改变枚举时序、把要查的失败掩盖掉。触发 dump 的条件：
+ *   - ISR 发现 EP0 被 STALL：mark 0x01 stall_out / 0x02 stall_in；
+ *   - 主机在 EP0 上彻底安静下来（枚举失败时 Windows 放弃重试就会这样），由本例
+ *     计事件计数判断后补 mark 0x80，这样抓到的正是失败当时的现场，而打印发生在
+ *     失败已经发生之后，不会反过来影响时序。 */
+extern size_t   sk32_usb_trace_drain(uint8_t *bp, size_t max);
+extern uint8_t  sk32_usb_trace_take_mark(void);
+extern uint16_t sk32_usb_trace_evt_count(void);
+extern void     sk32_usb_trace_mark_dump(uint8_t m);
+
+static void gh60_usb_trace_task(void) {
+    static const char hex[] = "0123456789abcdef";
+    static uint32_t   quiet_since;
+    static uint16_t   last_evt;
+    static uint8_t    idle_dumps;
+    uint8_t           buf[32];
+    uint8_t           mark;
+    size_t            n;
+    uint16_t          evt = sk32_usb_trace_evt_count();
+
+    if (evt != last_evt) {
+        last_evt    = evt;
+        quiet_since = timer_read32();
+    }
+    else if ((USBD1.state == USB_ACTIVE) && (idle_dumps < 4U) &&
+             timer_elapsed32(quiet_since) >= 400U) {
+        idle_dumps  = (uint8_t)(idle_dumps + 1U);
+        quiet_since = timer_read32();
+        sk32_usb_trace_mark_dump(0x80U);
+    }
+
+    mark = sk32_usb_trace_take_mark();
+    if (mark == 0U) {
+        return;
+    }
+    gh60_logf("[usbt] mark=%02x usbd=%u ep0=%u", mark, (unsigned)USBD1.state, (unsigned)USBD1.ep0state);
+    while ((n = sk32_usb_trace_drain(buf, sizeof(buf))) > 0U) {
+        char line[2U * sizeof(buf) + 1U];
+        for (size_t i = 0U; i < n; i++) {
+            line[i * 2U]      = hex[buf[i] >> 4];
+            line[i * 2U + 1U] = hex[buf[i] & 0x0FU];
+        }
+        line[n * 2U] = '\0';
+        gh60_logf("[usbt] %s", line);
+    }
+}
+#endif
+
 void housekeeping_task_kb(void) {
     gh60_watchdog_feed();
+#if defined(SK32_USB_TRACE)
+    gh60_usb_trace_task();
+#endif
+    gh60_usb_enum_recover();
+#ifndef GH60_USB_ONLY
     wb_kbd_task(&wireless);
+#endif
     rgb_idle_update();
     if (sleeping) {
         static uint8_t locked_sample_div;
@@ -892,8 +1050,26 @@ void housekeeping_task_kb(void) {
         wb_kbd_unpair_all(&wireless);
         gh60_logf("[key] unpair-all sent");
     }
-    wb_kbd_snapshot_t state;
+    /* GH60_USB_ONLY 台架固件不做 wb_kbd_init()，在未初始化的无线对象上取快照
+     * 会断言停机（枚举到一半设备就死掉），这里直接给零值快照。 */
+    wb_kbd_snapshot_t state = {0};
+#if !defined(GH60_USB_ONLY)
     wb_kbd_snapshot(&wireless, &state);
+#endif
+#ifdef GH60_LOG_ENABLE
+    {
+        /* 临时诊断：mode 来自快照（含未就绪回退），wl 来自底层 s_mode，用两者差异定位灯态翻转源。
+         * 只在开启日志的构建里编入：量产不保留这段每轮执行的快照比对与 GPIO 读取。 */
+        static uint8_t dbg_sig = 0xFF;
+        bool           rdy     = wb_kbd_ready(&wireless);
+        bool           usb     = gh60_usb_present();
+        uint8_t        sig     = (uint8_t)((state.mode & 0x3U) | ((state.wl & 0x7U) << 2) | (rdy ? 0x20U : 0U) | (usb ? 0x40U : 0U));
+        if (sig != dbg_sig) {
+            dbg_sig = sig;
+            gh60_logf("[dbg] mode=%u wl=%u ready=%u link=%u usb=%u usbd=%u vbus=%u", state.mode, state.wl, rdy ? 1U : 0U, state.linked ? 1U : 0U, usb ? 1U : 0U, (unsigned)USBD1.state, gh60_vbus_present() ? 1U : 0U);
+        }
+    }
+#endif
     if (battery_locked && wb_kbd_sleep_now(&wireless)) {
         clear_keyboard();
         housekeeping_task_user();
@@ -916,6 +1092,14 @@ void housekeeping_task_kb(void) {
         }
     } else {
         recovering = false;
+    }
+    /* VBUS 电平变化（插拔线/主机断电）单独打点，便于和 [led] 灯态对应 */
+    uint8_t vbus_now = gh60_vbus_present() ? 1U : 0U;
+    if (vbus_now != vbus_last) {
+        if (vbus_last != 0xFF) {
+            gh60_logf("[vbus] %s", vbus_now ? "in" : "out");
+        }
+        vbus_last = vbus_now;
     }
     status_led_update(&state);
     gh60_apply_host_os_layout();

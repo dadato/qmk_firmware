@@ -60,6 +60,13 @@ ifeq ($(strip $(GH60_LOG_ENABLE)), yes)
     OPT_DEFS += -DGH60_LOG_ENABLE
 endif
 
+# 台架取证开关：把 USB LLD 的 EP0 事件环形缓冲打开，并由 housekeeping 经 H2
+# 日志口打印（量产不编入）。SRAM 只有 10 KB，环缓冲取 512 B。
+GH60_USB_TRACE ?= no
+ifeq ($(strip $(GH60_USB_TRACE)), yes)
+    OPT_DEFS += -DSK32_USB_TRACE -DSK32_USB_TRACE_RING_SIZE=512
+endif
+
 ANALOG_DRIVER_REQUIRED = yes
 # 三模无线：QMK-Wireless V2 客户端库（bridge_fw_client）
 # 分层结构见 lib/qmk_wireless/README.md；模组命令集由 WB_MODULE 选择。
