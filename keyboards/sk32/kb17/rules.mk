@@ -1,14 +1,23 @@
 # MCU name: SK32F077 (3Think Cortex-M0, STM32F072-compatible)
 MCU = SK32F077
 
-# Linker script selection (defaults to `MCU_LDSCRIPT ?= SK32F077xB` in
-# mcu_selection.mk, overridden below).
-#   SK32F077x8 -> 64 KB-capable image (46 KB app, tail 2 KB page reserved for
-#                 EEPROM).  Runs on SK32F077R8Q6/C8Q6 (64 KB) and on either
-#                 64/128 KB SK32F077.  This SAME firmware also runs on a
-#                 128 KB SK32F077.
-#   SK32F077xB -> 128 KB image (110 KB app).  For SK32F077RBQ6/CBQ6 (128 KB).
-MCU_LDSCRIPT = SK32F077x8
+# Boot layout selection (same convention as keyboards/sk32/gh60):
+#   SK32_BOOT=iap    11 KB IAP / sk_-boot_-tool layout, app at 0x08002C00
+#                    (SK32F077x8, 51 KB app, 64 KB image) [default]
+#   SK32_BOOT=dfu16  16 KB sk32duino DFU layout, app at 0x08004000
+#                    (SK32F077xB, 110 KB app)
+#   SK32_BOOT=noboot no bootloader (SWD direct flash), app at 0x08000000
+#                    (SK32F077xB_noboot, 126 KB)
+SK32_BOOT ?= iap
+ifeq ($(SK32_BOOT),iap)
+    MCU_LDSCRIPT = SK32F077x8
+else ifeq ($(SK32_BOOT),dfu16)
+    MCU_LDSCRIPT = SK32F077xB
+else ifeq ($(SK32_BOOT),noboot)
+    MCU_LDSCRIPT = SK32F077xB_noboot
+else
+    $(error Unknown SK32_BOOT=$(SK32_BOOT), use iap/dfu16/noboot)
+endif
 
 # Bootloader selection
 # sk32duino: custom DFU bootloader at 0x08000000 (16 KB), VID:PID 1EAF:0003.
