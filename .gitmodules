@@ -5,7 +5,7 @@
 [submodule "lib/chibios-contrib"]
 	path = lib/chibios-contrib
 	url = https://github.com/dadato/ChibiOS-Contrib.git
-	branch = master
+	branch = sk32f0xx-support
 [submodule "lib/googletest"]
 	path = lib/googletest
 	url = https://github.com/qmk/googletest
