@@ -24,7 +24,8 @@ enum layer_names {
 };
 
 enum custom_keycodes {
-    MAC_TOGGLE = QK_USER_0, /* 无线模式手动切换 Mac/Win 键位 */
+    MAC_TOGGLE    = GH60_MAC_TOGGLE,    /* 无线模式手动切换 Mac/Win 键位 */
+    FACTORY_RESET = GH60_FACTORY_RESET, /* 长按 3s：恢复出厂设置 */
 };
 
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
@@ -38,9 +39,9 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 
     /* FN: 无线模式/槽位、配对、媒体键、导航、Mac 切换与维护键；USB 有线时自动屏蔽模式切换 */
     [_FN] = LAYOUT_60_ansi(
-        WB_UNPAIR_ALL, KC_F1, KC_F2, KC_F3, KC_F4, KC_F5, KC_F6, KC_F7, KC_F8, KC_F9, KC_F10, KC_F11, KC_F12, _______,
+        FACTORY_RESET, KC_F1, KC_F2, KC_F3, KC_F4, KC_F5, KC_F6, KC_F7, KC_F8, KC_F9, KC_F10, KC_F11, KC_F12, _______,
         _______, _______, KC_UP, _______, WB_KC_2G4, _______, KC_MPRV, KC_MPLY, KC_MNXT, KC_MUTE, WB_PAIR, RM_VALD, RM_VALU, RM_TOGG,
-        _______, KC_LEFT, KC_DOWN, KC_RGHT, KC_PGUP, KC_PGDN, QK_CLEAR_EEPROM, KC_PSCR, KC_HOME, _______, KC_END, WB_KC_BLE, KC_ENT,
+        _______, KC_LEFT, KC_DOWN, KC_RGHT, KC_PGUP, KC_PGDN, _______, KC_PSCR, KC_HOME, _______, KC_END, WB_KC_BLE, KC_ENT,
         _______, WB_PROFILE_1, WB_PROFILE_2, WB_PROFILE_3, KC_INS, KC_DEL, MAC_TOGGLE, RM_PREV, RM_NEXT, _______, _______, _______,
         _______, _______, _______, _______, _______, _______, _______, _______
     ),

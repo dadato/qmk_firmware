@@ -235,9 +235,9 @@ python -m selftest.runner --profile trimode --suite all \
 | LAY-01 | 通用 | 单独置位 `MO(_FN)=(4,13)`，再加 `(0,1)`（Base=1）观察 100 ms | 输出 `F1`（FN 层），Base 层 1 不触发；松开 FN 后再按 `(0,1)` 输出 `1` |
 | LAY-02 | 通用 | 依次用邮箱触发 FN 层无害键：`(1,7)`=MPRV、`(1,8)`=MPLY、`(1,9)`=MNXT、`(1,10)`=MUTE、`(2,9)`=Home、`(2,11)`=End、`(1,3)`=Up、`(2,2)`=Left、`(2,3)`=Down、`(2,4)`=Right | HID/Consumer/System 报告符合预期；FN 层映射正确 |
 | LAY-03 | 通用 | 按住 FN，长按 ≥3s 按 `(1,5)`（WB_KC_2G4，R 键）或 `(2,12)`（WB_KC_BLE，`'` 键） | 短按仅 `[key] hold start` 不切模式；长按 3s 后 H2 日志出现 `[key] mode 2G4` / `[key] mode BLE`；无线模式下允许切换，USB 模式下被屏蔽（见 USB 用例） |
-| LAY-04 | M2 无线 | 短按 `WB_PROFILE_1/2/3`（`(3,2)/(3,3)/(3,4)` = Z/X/C）或 `WB_KC_BLE`/`WB_KC_2G4`/`WB_PAIR`/`WB_UNPAIR_ALL` 不触发；长按 ≥3s 触发 | H2 日志：短按仅 `[key] hold start`（UNPAIR_ALL 为 `[key] unpair-all hold start`）；长按 3s 后出现对应 `[key] profile N / mode BLE / mode 2G4 / pair / unpair-all armed`；`(3,10)/(3,11)`（`.`、`/`）已透明 |
+| LAY-04 | M2 无线 | 短按 `WB_PROFILE_1/2/3`（`(3,2)/(3,3)/(3,4)` = Z/X/C）或 `WB_KC_BLE`/`WB_KC_2G4`/`WB_PAIR`/`GH60_FACTORY_RESET` 不触发；长按 ≥3s 触发 | H2 日志：短按仅 `[key] hold start`（恢复出厂为 `[key] factory-reset hold start`）；长按 3s 后出现对应 `[key] profile N / mode BLE / mode 2G4 / pair / factory reset armed`，恢复出厂随后依次出现 `clear BLE slot 1/2/3` 与 `factory reset done`；`(3,10)/(3,11)`（`.`、`/`）已透明 |
 
-> `QK_CLEAR_EEPROM=(2,7)`（FN+H）不在常规套件触发，避免破坏固件/数据；EEPROM 用例单独管理。`QK_BOOT` 组合已从键位删除，进 Bootloader 只能按住 Esc 上电（Bootmagic）。
+> 恢复出厂设置在 `(0,0)`（FN+Esc）长按 3s 触发，会清 BLE 三槽绑定与主控 EEPROM（键位/灯光全部回默认），不在常规套件自动触发；EEPROM 用例单独管理。`QK_BOOT` 组合已从键位删除，进 Bootloader 只能按住 Esc 上电（Bootmagic）。
 
 ### 4.4 VIA 与 EEPROM（512 B Flash 页 / 768 B 逻辑容量验证）
 
@@ -245,7 +245,7 @@ python -m selftest.runner --profile trimode --suite all \
 |---|---|---|---|
 | VIA-01 | M2 USB | 通过 raw HID（usage page `0xFF60`, usage `0x61`）按 VIA 协议读协议版本 | 回复版本号合法、无超时（命令字见 `quantum/via.h`） |
 | VIA-02 | M2 USB | 读动态键位表一个键值 → 改成另一个合法键码 → 回读 → 复位键盘 → 再次读 | 写入后立即回读一致；复位后仍保留（验证 512 B 页磨损均衡持久化） |
-| VIA-03 | M2 USB | 恢复原键值并回读；必要时 FN+H 触发 `QK_CLEAR_EEPROM` 后复位 | 键位恢复默认；H2 日志/行为正常，无 HardFault 或重启循环 |
+| VIA-03 | M2 USB | 恢复原键值并回读；必要时长按 `FN+Esc` 触发恢复出厂（清 BLE 绑定 + EEPROM）后复位 | 键位恢复默认；H2 日志出现 `factory reset done`，无 HardFault 或重启循环 |
 | VIA-04 | M2 USB | 连续写入 200 个不同动态键位值（触发多次磨损均衡/页切换）→ 回读核对 | 数据一致；期间键盘扫描/HID 正常（验证页擦除/写入时序） |
 
 > 说明：当前 EEPROM 逻辑布局为 768 B（eeconfig 37 B + VIA 头 4 B + 4 层键位 600 B + 剩余宏区 127 B）；旧板 1024 B 布局数据会被重新初始化，属预期。

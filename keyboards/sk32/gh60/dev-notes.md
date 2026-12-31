@@ -229,7 +229,7 @@ shutdown
   `[<timer_read32()>]` 时间戳。`gh60_log_flush()` 最多等约 4 ms 把最后一个字节移出，
   只在进 STOP / USB 挂起前调用。
 - 埋点：启动横幅、无线功能键意图、模式/槽位/链路/电量/充电、模块失联与重启、休眠与
-  唤醒、USB 插入/拔出/挂起/恢复、unpair-all 三段流程。普通字符键不记录。
+  唤醒、USB 插入/拔出/挂起/恢复、恢复出厂（逐槽清 BLE + 清 EEPROM）流程。普通字符键不记录。
 - 接法：H2 的 PD5 接 USB 串口模块 RX（3.3V 电平，需共地），921600 8N1 打开即可。
 - 本机工具链坑：msys64 ucrt64 的 **arm-none-eabi-binutils 2.47.20260726** 有 `INCLUDE`
   回归，ChibiOS 的 `rules.ld` 嵌套包含会报 `appears multiple times` 链接失败；已用

@@ -251,6 +251,7 @@ G/B 线为最强 7 级**，`ROWn_R` 保持 0 级以平衡行间色温；KBCU 启
 | `hardware.md` | 硬件连接说明（引脚、帧格式、DMA 特性与实测结论） |
 | `config.h` | KBCU 时序、低功耗及 RGB 默认参数 |
 | `keyboard.json` | 5×15 矩阵、61 键布局及 RGB Matrix 逻辑灯位表 |
+| `via.json` | VIA 键盘定义：61 键 KLE 布局、Lighting 菜单（All Off + 50 灯效）、无线自定义键码命名 |
 
 DMA1 通道 4（请求码 `0x2E`）以内存→外设循环模式写入 `KBCU->DMAR`。
 每个灯位占一个 32 位字，布局为 `R | G<<8 | B<<16 | mask<<24`，
@@ -266,10 +267,21 @@ DCR 每次突发传送 5 个行数据，DMA 启动一次后持续循环，扫描
 全 0（不能用 1/255 红色占位）。
 
 亮度上限 `RGB_MATRIX_MAXIMUM_BRIGHTNESS` 与 `RGB_MATRIX_DEFAULT_VAL` 均为 **250**，
-`RGB_MATRIX_VAL_STEP` 取 QMK 默认 16，对应 17 档（0、16、…、240、250）；上电
-`RGB_MATRIX_DEFAULT_ON = false` 默认全灭，需要时按 `FN + \`（`RM_TOGG`）点亮。
+`RGB_MATRIX_VAL_STEP` 取 QMK 默认 16，对应 17 档（0、16、…、240、250）。上电按 EEPROM
+中保存的灯光状态（enabled / 灯效 / 亮度 / 速度 / 颜色）恢复，即 VIA 里设置过的效果会保持；
+只有出厂或清 EEPROM 后才会落到 `RGB_MATRIX_DEFAULT_ON = false`（默认全灭），此时按
+`FN + \`（`RM_TOGG`）或在 VIA 里选一个灯效即可点亮。
 `RGB_MATRIX_TIMEOUT` 为 0（不用 QMK 内置超时），无线模式空闲 60s 关灯由 `gh60.c`
 的 `rgb_idle_update()` 处理，USB 有线模式不做定时熄灭，保持常亮。
+
+灯效方面，`config.h` 已全量启用 RGB Matrix 内置灯效（`ENABLE_RGB_MATRIX_*` 共 49 个，
+加上内核恒编的 Solid Color，共 **50 个**），键盘上可用 `FN + M / ,` 切换上一个/下一个，
+`FN + \` 开关、`FN + [ / ]` 调亮度。固件里的灯效 ID 是按
+`quantum/rgb_matrix/animations/rgb_matrix_effects.inc` 的包含顺序、对“已启用项”压缩
+编号的，**`via.json` 的 Effect 下拉顺序必须与 `config.h` 的启用集合完全一致**：
+增删任何一个 `ENABLE_RGB_MATRIX_*` 都会导致插入点之后的灯效 ID 顺移，必须同步修改
+`via.json`，并在 VIA 里重新选一次效果。50 个灯效全开时 Flash 约 66KB（115KB 应用区），
+RAM 余量只剩数百字节（详见“编译”一节）。
 
 USB 挂起或无线深睡进入 STOP 前，驱动停止 KBCU/DMA，将 LED 阳极行线拉低、
 列线全部拉低，KEY 行改为上拉输入并使用 EXTI 记录按键活动；恢复时重新配置引脚并
@@ -281,9 +293,9 @@ USB 挂起或无线深睡进入 STOP 前，驱动停止 KBCU/DMA，将 LED 阳�
   配对及主机报告。模式切换与恢复必须同步 mode/profile/identity，不能沿用掉电前的
   UART 会话假定模块仍在线；切换前后的按键释放与全量状态同步须列入验收。
 - USB 枚举在位（`USB_ACTIVE`/`USB_SUSPENDED`）即有线模式：主控会屏蔽全部无线
-  控制键（`WB_MODE_NEXT`/`WB_KC_BLE`/`WB_KC_2G4`/`WB_PROFILE_x`/`WB_HOST_*`/
-  `WB_PAIR`/`WB_UNPAIR_ALL`/`WB_RESET`），避免给 RF 模块误上电或
-  触发会改写 `usb_last` 的配对流程；待执行的长按清绑定在插入 USB 时也会取消。
+  控制键（`WB_KC_BLE`/`WB_KC_2G4`/`WB_PROFILE_1..3`/`WB_PAIR`/`GH60_FACTORY_RESET`），
+  避免给 RF 模块误上电或触发会改写 `usb_last` 的配对流程；待执行的长按恢复出厂设置在
+  插入 USB 时也会取消。
 - BLE 设备名固定前缀 `GH60-` + 芯片 UID（`0x1FFFF7AC`）低 24 位十六进制，
   例如 `GH60-A1B2C3`（最长 12 字节），模组会追加槽位后缀 `-BT1..3`；制造商/产品
   名 `SK32` / `GH60 Trimode`。有线 USB、BLE DIS 与 2.4G 接收器三路统一为
@@ -336,13 +348,12 @@ USB 挂起或无线深睡进入 STOP 前，驱动停止 KBCU/DMA，将 LED 阳�
 | FN + `'` 长按 3s | `WB_KC_BLE`，直接切到 BLE（最近槽位）；via 键位有映射，默认键位该键透明 |
 | FN + R 长按 3s | 切换 2.4G 模式 |
 | FN + P 长按 3s | 在当前无线模式发起配对（BLE 为当前槽，2.4G 为当前接收器绑定），重新配对即覆盖旧绑定；USB 枚举在位时不生效 |
-| FN + Esc 长按 3s | 切入最近无线模式，待模块就绪后清除全部绑定（`WB_UNPAIR_ALL`，BLE 三槽 + Dongle） |
+| FN + Esc 长按 3s | 恢复出厂设置：先逐槽清掉 BLE1/2/3 的绑定（`CLEAR_BOND` arg=0/1/2，**保留 2.4G Dongle 绑定**），再清主控 EEPROM（eeconfig + VIA 动态键位） |
 | FN + N | 无线模式切换 Mac/Win 键位（Alt/GUI 交换，写入 EEPROM）；有线模式按 OS_DETECTION 自动判定，此键被屏蔽 |
 | FN + W / A / S / D | 上 / 左 / 下 / 右（与 `gh60/revc`、`gh60/v1p3` 的 FN 方向键一致） |
 | FN + Y / U / I / O | 上一曲 / 播放暂停 / 下一曲 / 静音 |
 | FN + V / B | Insert / Delete |
 | FN + F / G | PageUp / PageDown |
-| FN + H | 清除 EEPROM（`QK_CLEAR_EEPROM`） |
 | FN + J | PrintScreen |
 | FN + K / `;` | Home / End |
 | FN + M / `,` | 前一个 / 后一个灯效 |
@@ -410,6 +421,43 @@ DFU（`1EAF:0003`）；两者都使用 `0x200001F0` 魔数握手。`SK32_BOOT=df
 EEPROM 使用 vendor 驱动 + 磨损均衡：Flash 擦除页 512 B，
 `WEAR_LEVELING_BACKING_SIZE` 1536 B / `WEAR_LEVELING_LOGICAL_SIZE` 768 B（3 个扇区），
 RAM 缓存 768 B；4 层 VIA 动态键位表（600 B）+ eeconfig/VIA 头/macro 刚好放得下。
+
+## VIA 键盘定义
+
+`via.json` 与 `keymaps/via` 配套，放在键盘目录下（`keyboards/sk32/gh60/via.json`），
+不随 QMK 上游分发，需要单独复制到使用 VIA 的机器上。
+
+- **身份与布局**：`vendorId 0x3A27` / `productId 0xFFC0`（有线 USB、BLE、2.4G 三路同一身份），
+  `matrix` 5×15，KLE 布局由 `keyboard.json` 的 `LAYOUT_60_ansi` 转换而来，共 61 键。
+- **导入方式**：VIA（usevia.app）→ Design 页 → 载入 `via.json` → 回到 Configure 页即可看到
+  标准键位与 Lighting 页。三路模式共用这一份定义，不需要分别导入。
+- **Lighting 菜单**：Brightness / Effect / Effect Speed / Color，其中 Effect 下拉为
+  `All Off` + 50 个灯效，选项索引与固件 `rgb_matrix_effect_t` 编号一一对应（见
+  `config.h` 的 `ENABLE_RGB_MATRIX_*` 顺序）。不要用 VIA 内置的 `qmk_rgb_matrix` 菜单，
+  内置表按 QMK 全部 44+ 灯效编号，与本固件“按启用项压缩编号”的 ID 不一致。
+- **`customKeycodes`**：共 8 项，编号与固件严格对应且**只保留实际下发到键位上的功能**
+  （未使用的模式循环、切 USB、解绑当前槽、复位模组、主机槽切换等键码已从固件删除）：
+
+  | 位置 | 名称 | 键码 | 触发 |
+  | --- | --- | --- | --- |
+  | 0 | `BLE` | `WB_KC_BLE` | 长按 3 s |
+  | 1 | `2.4G` | `WB_KC_2G4` | 长按 3 s |
+  | 2 | `Pair` | `WB_PAIR` | 长按 3 s |
+  | 3 | `BT1` | `WB_PROFILE_1` | 长按 3 s |
+  | 4 | `BT2` | `WB_PROFILE_2` | 长按 3 s |
+  | 5 | `BT3` | `WB_PROFILE_3` | 长按 3 s |
+  | 6 | `MacWin` | `GH60_MAC_TOGGLE`（`QK_KB_6`） | 单击 |
+  | 7 | `Factory` | `GH60_FACTORY_RESET`（`QK_KB_7`） | 长按 3 s |
+
+  0~5 来自 `wb_keycodes.h` 的 `WB_*` 枚举（`QK_KB_0..5`），6/7 是键盘侧定义在 `config.h`
+  的 `GH60_MAC_TOGGLE` / `GH60_FACTORY_RESET`；增删任一项都要同步调整数组顺序，否则
+  VIA 会把名字挂到错误的键码上。`MacWin` 兼容旧的 `QK_USER_0` 键码（`CUSTOM(64)`），
+  固件仍会响应。
+- **动态键位优先级**：VIA 改过的位置会写入 EEPROM 的动态键位表，覆盖 `keymap.c` 的默认值；
+  重刷固件不会清除这些记录。要恢复默认需在 VIA 里逐格改回，或长按 `FN + Esc`
+  （恢复出厂设置，会同时清除灯光配置与全部自定义键位）。
+- **灯效编号变动**：增删灯效后，EEPROM 里保存的 Effect 数字会指向别的效果，首次上电
+  可能显示成另一个灯效，在 VIA 里重新选一次即可。
 
 ## 自动化测试固件
 

@@ -1,5 +1,6 @@
 #include "quantum.h"
 #include "action.h"
+#include "dynamic_keymap.h"
 #include "rgb_matrix.h"
 #include "hal.h"
 #include "analog.h"
@@ -38,8 +39,14 @@ static bool battery_locked;
 static uint8_t recovery_samples;
 static uint32_t last_recovery;
 static bool recovering;
-static bool clear_requested;
-/* 无线模式/槽位、配对、清除全部绑定均需长按 GH60_HOLD_MS 才触发，避免误触；
+/* 恢复出厂设置（FN+Esc 长按）：先逐槽清 BLE 绑定（保留 Dongle 绑定），再清主控 EEPROM */
+static bool     factory_reset_active;
+static uint8_t  factory_reset_stage;
+static uint32_t factory_reset_at;
+static uint32_t factory_reset_start;
+#define GH60_FR_STEP_MS    300U
+#define GH60_FR_TIMEOUT_MS 8000U
+/* 无线模式/槽位、配对、恢复出厂设置均需长按 GH60_HOLD_MS 才触发，避免误触；
  * 重新配对本身会覆盖旧绑定，因此不再需要单独的“解绑当前槽”键。 */
 #define GH60_HOLD_MS 3000U
 static bool hold_held;
@@ -848,9 +855,10 @@ void keyboard_post_init_kb(void) {
     gh60_usb_boot_wait();
     /* NKRO 常开：不提供切换键，每次上电强制打开（EEPROM 里可能残留旧值） */
     keymap_config.nkro = true;
-    /* 默认全灭：EEPROM 里可能残留 enabled=1 与旧灯效，这里每次上电都关掉且不写
-     * EEPROM；需要时用 FN + \ （RM_TOGG）临时打开。 */
-    rgb_matrix_disable_noeeprom();
+    /* 灯效状态完全交给 EEPROM 里的 rgb_matrix_config：出厂/EEPCONFIG 复位时由
+     * RGB_MATRIX_DEFAULT_ON=false 保持全灭，之后 VIA 改灯或 FN + \ （RM_TOGG）都会
+     * 落盘并在下次上电恢复。这里不能再用 rgb_matrix_disable_noeeprom() 强制关灯，
+     * 否则 VIA 保存的 enable/灯效每次重新拔插都被抹掉。 */
     saved_config = eeconfig_read_kb();
     uint8_t mode = (saved_config >> 8) & 0xFF;
     uint8_t profile = saved_config & 0xFF;
@@ -889,12 +897,6 @@ static void gh60_log_key(uint16_t keycode, bool pressed) {
         return;
     }
     switch (keycode) {
-        case WB_MODE_NEXT:
-            gh60_logf("[key] mode-cycle");
-            break;
-        case WB_KC_USB:
-            gh60_logf("[key] mode USB");
-            break;
         case WB_KC_BLE:
             gh60_logf("[key] mode BLE");
             break;
@@ -903,9 +905,6 @@ static void gh60_log_key(uint16_t keycode, bool pressed) {
             break;
         case WB_PAIR:
             gh60_logf("[key] pair");
-            break;
-        case WB_UNPAIR:
-            gh60_logf("[key] unpair");
             break;
         case WB_PROFILE_1:
             gh60_logf("[key] profile 1");
@@ -921,7 +920,7 @@ static void gh60_log_key(uint16_t keycode, bool pressed) {
     }
 }
 
-/* 需长按触发的无线功能键：模式/槽位切换、配对、清全部绑定必须按住 3s 才生效，
+/* 需长按触发的无线功能键：模式/槽位切换、配对、恢复出厂设置必须按住 3s 才生效，
  * 短按仅记录保持起点并被吞掉，避免误触切模式或清掉绑定。 */
 static bool gh60_key_long_press(uint16_t keycode) {
     switch (keycode) {
@@ -931,7 +930,7 @@ static bool gh60_key_long_press(uint16_t keycode) {
         case WB_KC_BLE:
         case WB_KC_2G4:
         case WB_PAIR:
-        case WB_UNPAIR_ALL:
+        case GH60_FACTORY_RESET:
             return true;
         default:
             return false;
@@ -958,8 +957,9 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
     if (!gh60_key_long_press(keycode)) {
         gh60_log_key(keycode, record->event.pressed);
     }
-    /* QK_USER_0：手动切换无线 Mac 布局（有线模式仍由 OS_DETECTION 判定） */
-    if (keycode == QK_USER_0) {
+    /* GH60_MAC_TOGGLE（旧版为 QK_USER_0，兼容 EEPROM 里已存的旧键位）：
+     * 手动切换无线 Mac 布局（有线模式仍由 OS_DETECTION 判定） */
+    if (keycode == GH60_MAC_TOGGLE || keycode == QK_USER_0) {
         if (record->event.pressed) {
             if (gh60_usb_present()) {
                 gh60_logf("[key] mac ignored: usb active");
@@ -972,17 +972,11 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
         }
         return false;
     }
-    if (gh60_usb_present() && keycode >= WB_MODE_NEXT && keycode <= WB_UNPAIR_ALL) {
-        clear_requested = false;
-        hold_held       = false;
+    if (gh60_usb_present() && keycode >= WB_KC_BLE && keycode <= WB_PROFILE_3) {
+        factory_reset_active = false;
+        hold_held            = false;
         if (record->event.pressed) {
             gh60_logf("[key] ignored: usb active");
-        }
-        return false;
-    }
-    if (keycode == WB_KC_USB && !gh60_usb_present()) {
-        if (record->event.pressed) {
-            gh60_logf("[key] ignored: usb mode needs cable");
         }
         return false;
     }
@@ -995,7 +989,7 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
             hold_col        = record->event.key.col;
             hold_pressed_at = timer_read32();
             wb_kbd_activity(&wireless);
-            gh60_logf(keycode == WB_UNPAIR_ALL ? "[key] unpair-all hold start" : "[key] hold start");
+            gh60_logf(keycode == GH60_FACTORY_RESET ? "[key] factory-reset hold start" : "[key] hold start");
         } else {
             hold_held = false;
         }
@@ -1006,10 +1000,44 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
     if (!wb_kbd_process_record(&wireless, keycode, record)) {
         return false;
     }
-    if (keycode >= WB_MODE_NEXT && keycode <= WB_UNPAIR_ALL) {
+    if (keycode >= WB_KC_BLE && keycode <= WB_PROFILE_3) {
         return false;
     }
     return process_record_user(keycode, record);
+}
+
+/* 恢复出厂设置（FN+Esc 长按 3s）：
+ * 1) 逐槽下发 CLEAR_BOND(arg=0/1/2) 清掉三个 BLE 绑定，不触碰 Dongle 绑定；
+ * 2) 全部发完后清主控 EEPROM（eeconfig + VIA 动态键位），恢复出厂键位与默认配置。
+ * 每步之间留 GH60_FR_STEP_MS，且必须等模组握手就绪后再发下一步；模组若在清绑定后
+ * 复位，会在这里自然等待重新就绪。整体超时 GH60_FR_TIMEOUT_MS 后退化为只清 EEPROM。 */
+static void gh60_factory_reset_task(void) {
+    if (!factory_reset_active) {
+        return;
+    }
+    if (factory_reset_stage < 3 && timer_elapsed32(factory_reset_start) >= GH60_FR_TIMEOUT_MS) {
+        gh60_logf("[key] factory reset: ble clear timeout, eeprom only");
+        factory_reset_stage = 3;
+    }
+    if (factory_reset_stage < 3) {
+        if (!wb_kbd_ready(&wireless) || timer_elapsed32(factory_reset_at) < GH60_FR_STEP_MS) {
+            return;
+        }
+        uint8_t arg = factory_reset_stage;
+        wb_request(WB_REQ_CLEAR_BOND, &arg, 1);
+        gh60_logf("[key] factory reset: clear BLE slot %u", (unsigned)(arg + 1U));
+        factory_reset_stage++;
+        factory_reset_at = timer_read32();
+        return;
+    }
+    factory_reset_active = false;
+    eeconfig_init();
+    dynamic_keymap_reset();
+    preferred_mode    = WB_KBD_MODE_BLE;
+    preferred_profile = 1;
+    gh60_load_mac_mode();
+    gh60_apply_host_os_layout();
+    gh60_logf("[key] factory reset done");
 }
 
 #if defined(SK32_USB_TRACE)
@@ -1105,14 +1133,17 @@ void housekeeping_task_kb(void) {
         return;
     }
     if (gh60_usb_present()) {
-        clear_requested = false;
-        hold_held       = false;
+        factory_reset_active = false;
+        hold_held            = false;
     }
     if (hold_held && !hold_fired && timer_elapsed32(hold_pressed_at) >= GH60_HOLD_MS) {
         hold_fired = true;
-        if (hold_keycode == WB_UNPAIR_ALL) {
-            clear_requested = true;
-            gh60_logf("[key] unpair-all armed");
+        if (hold_keycode == GH60_FACTORY_RESET) {
+            factory_reset_active = true;
+            factory_reset_stage  = 0;
+            factory_reset_at     = timer_read32();
+            factory_reset_start  = timer_read32();
+            gh60_logf("[key] factory reset armed");
             wb_kbd_mode_set(&wireless, preferred_mode);
         } else {
             gh60_log_key(hold_keycode, true);
@@ -1121,11 +1152,7 @@ void housekeeping_task_kb(void) {
             (void)wb_kbd_process_record(&wireless, hold_keycode, &rec);
         }
     }
-    if (clear_requested && wb_kbd_ready(&wireless)) {
-        clear_requested = false;
-        wb_kbd_unpair_all(&wireless);
-        gh60_logf("[key] unpair-all sent");
-    }
+    gh60_factory_reset_task();
     /* GH60_USB_ONLY 台架固件不做 wb_kbd_init()，在未初始化的无线对象上取快照
      * 会断言停机（枚举到一半设备就死掉），这里直接给零值快照。 */
     wb_kbd_snapshot_t state = {0};

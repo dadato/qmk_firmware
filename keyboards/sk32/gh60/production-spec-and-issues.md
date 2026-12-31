@@ -71,28 +71,26 @@
   - `keyboards/sk32/gh60/ld/SK32F077xB_noboot.ld`：无 bootloader 调试直烧，App 起始 `0x08000000`、126KB，尾部 2KB `0x0801F800..0x0801FFFF` 给 EEPROM。
   - **当前 `rules.mk:10` 固定选择 `SK32F077xB_noboot`**（见 P0-1）。
 - `EEPROM_DRIVER = vendor`（内部 Flash 模拟，末 2KB 页，按芯片 `F_SIZE` 定位）；`eeconfig_update_kb()` 存键盘偏好（magic `0x4760` + mode + profile），user EEPROM 存 Mac 模式开关（magic `0x474D0000` + bit0）。
-- 首次上电/QK_CLEAR_EEPROM 默认：`mode=BLE(1), profile=1, mac=0`。
+- 首次上电/恢复出厂默认：`mode=BLE(1), profile=1, mac=0`。
 - 默认键位 Esc = BOOTMAGIC_LITE（0,0），上电按住进 bootloader；`FN+Backspace` 的 `QK_BOOT` 组合已取消。
 - Bootmagic/QK_BOOT/DFU 必须与 bootloader 实际布局匹配；IAP USB 标识文档写 `2E3C:AF01`，历史 sk32duino DFU 为 `1EAF:0003`。
 
 ## 4. 工作模式与优先级
 
 - 逻辑模式：`USB`（0）、`BLE`（1）、`2.4G`（2）；BLE 槽位 1..3（对应模块 channel 0..2）。
-- **USB 优先**：`USBD1.state == USB_ACTIVE` 或 `USB_SUSPENDED` 且判定有主机时，视为 USB 在位；模组被硬断电（`module_power(false)`），主机驱动切回有线 USB；USB 在位期间键盘层屏蔽 `WB_MODE_NEXT..WB_UNPAIR_ALL` 所有无线键码。
+- **USB 优先**：`USBD1.state == USB_ACTIVE` 或 `USB_SUSPENDED` 且判定有主机时，视为 USB 在位；模组被硬断电（`module_power(false)`），主机驱动切回有线 USB；USB 在位期间键盘层屏蔽 `WB_KC_BLE..WB_PROFILE_3` 全部无线键码以及 `GH60_FACTORY_RESET`。
 - USB 判定细节（`gh60.c:122-155`）：
   - ACTIVE 时若 PC1(VBUS) 丢失 ≥50ms → `s_usb_host_lost=true`，视为无主机；
   - 只有在 `USB_DEVICE_STATE_CONFIGURED` 重新枚举完成后才清除 host_lost；
   - `USB_SUSPENDED` 且未 host_lost 时仍算 USB 在位（主机睡眠）；
   - 挂起循环中用 `suspend_exit_condition()`（`gh60.c:251-273`）连续 3 轮（约 50ms）读 PC1 低，判定拔线，退出挂起并回落无线。
 - 上电/唤醒后无线模式取 EEPROM 偏好（默认 BLE 槽 1）；`wb_kbd_restore()` 设置 `last_wireless_mode` 与 `saved_profile`。
-- 模式切换键（无线模式且 USB 不在位时可用）：
-  - `WB_MODE_NEXT`：USB → BLE → 2.4G → USB 循环（当前键位表未使用）；
-  - `WB_KC_BLE / WB_KC_2G4`：直接切换（USB 在无线模式下选择会把主机驱动切到有线，需再切回；键位需长按 3s 触发），`WB_KC_USB` 当前键位表未使用；
+- 模式切换键（无线模式且 USB 不在位时可用；键码集合已精简为 6 个 `WB_*`，其余实现随未使用键码一并删除）：
+  - `WB_KC_BLE / WB_KC_2G4`：直接切换（USB 在无线模式下选择会把主机驱动切到有线，需再切回；键位需长按 3s 触发）；
   - `WB_PROFILE_1..3`：选 BLE 槽并自动切 BLE（存在 P0-2 缺陷；键位需长按 3s 触发）；
-  - `WB_HOST_NEXT/PREV`、`WB_RESET`：已从键位表删除（键位透明）；
-  - `WB_PAIR`：按当前/最近无线模式发起配对（需长按 3s 触发，USB 在位被屏蔽，见 P1-1）；重新配对直接覆盖旧绑定，`WB_UNPAIR` 已不再绑定到键位；
-  - `WB_UNPAIR_ALL`：发 `CLEAR_BONDING`，模块清除全部 BLE 绑定与 Dongle 绑定记录（见 P1-2）；
-  - `FN+Esc`（`WB_UNPAIR_ALL`）长按 3s：切到最近无线模式，待模块就绪后清全部绑定。
+  - `WB_PAIR`：按当前/最近无线模式发起配对（需长按 3s 触发，USB 在位被屏蔽，见 P1-1）；重新配对直接覆盖旧绑定；
+  - `GH60_FACTORY_RESET`（`QK_KB_7`，键盘侧）：长按 3s 先逐槽下发 `CLEAR_BONDING(arg=0/1/2)` 清 BLE 三槽，**不动 Dongle 绑定**，再清主控 EEPROM（`eeconfig_init()` + `dynamic_keymap_reset()`）；每步间隔 300ms 并等模组就绪，整体 8s 超时后退化为只清 EEPROM；
+  - `GH60_MAC_TOGGLE`（`QK_KB_6`，键盘侧，原 `QK_USER_0`）：无线模式切换 Mac/Win 键位，单击生效。
 - 转换顺序（模组端）：`SET_MODE` 导致模组保存配置并**异步复位**（模式变化时）；`SET_CHANNEL` 切换 BLE 槽并重启广播/重连环；`CLEAR_BONDING` 清全部绑定并复位。
 
 ## 5. 键位规格（VIA 键位表，默认键位表差异见问题清单）
@@ -104,13 +102,12 @@
 |---|---|---|---|
 | FN+Z / X / C 长按 3s | BLE 槽 1 / 2 / 3（应自动切 BLE） | FN+P 长按 3s | 配对 `WB_PAIR` |
 | FN+R 长按 3s | 切 2.4G | FN+' 长按 3s | `WB_KC_BLE`（最近槽） |
-| FN+W / A / S / D | 上 / 左 / 下 / 右（对齐 `gh60/revc`） | FN+Esc 长按 3s | 清全部绑定 |
+| FN+W / A / S / D | 上 / 左 / 下 / 右（对齐 `gh60/revc`） | FN+Esc 长按 3s | 恢复出厂设置（清 BLE 三槽绑定 + 清 EEPROM，保留 2.4G） |
 | FN+N | Mac/Win 布局开关（写 user EEPROM） | FN+Y/U/I/O | 上一曲 / 播放暂停 / 下一曲 / 静音 |
 | FN+V / B | Ins / Del | FN+F / G | PgUp / PgDn |
-| FN+H | 清 EEPROM（`QK_CLEAR_EEPROM`） | FN+J | PrintScreen |
-| FN+K / ; | Home / End | FN+M / , | 上一 / 下一灯效 |
-| FN+1..0/-/= | F1..F12 | FN+[ / ] | RGB 亮度减 / 加 |
-| FN+\ | RGB 开关 | | |
+| FN+J | PrintScreen | FN+K / ; | Home / End |
+| FN+M / , | 上一 / 下一灯效 | FN+1..0/-/= | F1..F12 |
+| FN+[ / ] | RGB 亮度减 / 加 | FN+\ | RGB 开关 |
 
 - 默认键位与 via 键位的 FN 层一致；NKRO 常开（无 `NK_TOGG`）；`FN+Backspace` 的 `QK_BOOT` 组合已删除，进 Bootloader 只能按住 Esc 上电（Bootmagic）。
 
@@ -257,7 +254,7 @@
 
 ## 12. VIA / RAW HID 规格
 
-- `keymaps/via`：`VIA_ENABLE=yes` → `DYNAMIC_KEYMAP_ENABLE`、`RAW_ENABLE`、`BOOTMAGIC`；4 层；无内置 VIA keyboard definition（`via.json` 缺失），需要外部分发；有线 USB、BLE 模块 DIS 与 2.4G 接收器三路统一为 `0x3A27:0xFFC0`，共用一份 VIA 键盘定义。
+- `keymaps/via`：`VIA_ENABLE=yes` → `DYNAMIC_KEYMAP_ENABLE`、`RAW_ENABLE`、`BOOTMAGIC`；4 层；定义文件为键盘目录下的 `via.json`（不随 QMK 上游分发，需外部分发），包含 61 键 KLE 布局、Lighting 菜单（`All Off` + 50 个 RGB Matrix 灯效，索引与 `config.h` 的启用顺序一致）与 8 项 `customKeycodes`：`QK_KB_0..5` = `BLE`/`2.4G`/`Pair`/`BT1..3`（`WB_KC_BLE`/`WB_KC_2G4`/`WB_PAIR`/`WB_PROFILE_1..3`），`QK_KB_6` = `MacWin`（`GH60_MAC_TOGGLE`），`QK_KB_7` = `Factory`（`GH60_FACTORY_RESET`）；未使用的模式循环/切 USB/解绑当前槽/复位模组/主机槽切换键码已从固件删除。有线 USB、BLE 模块 DIS 与 2.4G 接收器三路统一为 `0x3A27:0xFFC0`，共用同一份 VIA 键盘定义。灯效增删会改变 EEPROM 中已保存的 Effect 编号，需在 VIA 中重新选择。
 - RAW 通路：
   - 有线：QMK 标准 `raw_hid_receive()`（USB RAW HID）。
   - 无线：客户端 `wb_host_raw_receive()` 临时切换 host 驱动后调 `raw_hid_receive()`；模块用 `0x27 RAW`(32B) ↔ Dongle EP3 ↔ PC。
@@ -309,7 +306,7 @@
 | # | 位置 | 问题与影响 |
 |---|---|---|
 | P1-1 | `gh60.c:619-625`；`lib/src/app/wb_kbd.c:1035-1063`；`lib/src/core/wb_session.c:649-663`、`:344-355`；`lib/src/app/wb_kbd.c:1405-1414` | `WB_PAIR` 被包含在 USB 在位屏蔽范围内，与 README「USB 在位时配对仍可用」直接冲突；而且一旦放开，`wb_kbd_pair()` 会 `module_start()`→`wb_host_begin_startup()` 把 host 驱动切到无线，`wb_session_power_on` 记录 `s_hw_last=USB` 后 `mode_commit` 仍置 `s_wireless_path=true`，导致 USB 仍枚举却从无线出字，违背 USB 优先。需要先明确 USB 在位配对的语义（推荐只配对不切主机驱动，或明确禁用并改文档）。 |
-| P1-2 | `lib/src/app/wb_kbd.c:1071-1085`；`lib/src/core/wb_session.h:76`；`wf/core/module/domain/link_controller.c:1194-1214`；`readme.md:303-304,329` | `WB_UNPAIR` 与 `WB_UNPAIR_ALL` 完全等价，都是 `CLEAR_BONDING`，模块清全部 BLE 绑定 + Dongle 绑定并复位；README 却描述 FN+N 只清「当前绑定」。用户清一个槽/当前主机时会把 3 个 BLE 槽和 2.4G 绑定一起清掉，需在协议侧增加按槽/按模式清除或修正规格与键位宣传。 |
+| P1-2 | `lib/src/app/wb_kbd.c:1071-1085`；`lib/src/core/wb_session.h:76`；`wf/core/module/domain/link_controller.c:1194-1214`；`readme.md:303-304,329` | `WB_UNPAIR` 与 `WB_UNPAIR_ALL` 完全等价，都是 `CLEAR_BONDING`，模块清全部 BLE 绑定 + Dongle 绑定并复位。**已规避**：这两个键码连同模式循环/切 USB/复位模组/主机槽切换一并从 `wb_keycodes.h` 删除；恢复出厂（`GH60_FACTORY_RESET`）改为逐槽下发 `CLEAR_BONDING(arg=0/1/2)` 只清 BLE 三槽，Dongle 绑定保留。模块侧仍没有“一次只清 BLE”的参数，逐槽方案（3 次请求相隔 300ms）需实机验证模块在单槽清除后是否仍响应。 |
 | P1-3 | `lib/src/app/wb_kbd.c:1405-1414`、`:668-706`；`gh60.c:644-711` | **USB 拔出时未刷新活动时间**：若插着 USB 放置超过 5/30 分钟再拔线，边沿处理启动模组后，同一次 `power_task()` 立刻按旧 idle 判定进入 STANDBY（发 OFFLINE 且因启动中队列拒绝而丢失）甚至直接 `enter_sleep()` 断电进入 SLEEP。表现为拔线后不能立刻用无线，超过 30 分钟时直接休眠。 |
 | P1-4 | `gh60.c:644-668`；`lib/chibios-contrib/os/hal/ports/SK32/SK32F0xx/hal_low_power_lld.c:36-53,102-108,170-225`；`lib/src/app/wb_kbd.c:716-734` | **深睡唤醒与保持路径不足**：(a) 主控 STOP 实际是「每轮 STOP 被 TIM6 10ms 唤醒→重建 PLL/时钟→跑完整 QMK 主循环→再 STOP」，活跃占空比高，且 SysTick 在 STOP 中停走，`sleep_poll` 的 1s 充电采样在 STOP 循环里会被拉长到数十秒，充电唤醒/指示延迟；未配置 PC1 VBUS 边沿唤醒，深睡中插 USB/充电是否可靠唤醒需实测。(b) `sk32_lowpower_stop_restore()` 每次重建时钟但不补偿 ChibiOS 时间，深睡期间时间冻结，会放大所有基于 `timer_read32` 的超时偏差。(c) 无「唤醒后首键延迟/重连」优化，见 P0-5。 |
 | P1-5 | `gh60.c:275-326`、`:328-394`、`:604-607`、`:648-668`；`lib/src/core/wb_session.c:772-779` | **低电锁定实现缺陷**：(a) `sleeping && battery_locked` 分支在每次 housekeeping 都调用 `battery_sample()`，而 STOP tick 约 10ms，导致 ADC/VREF 每 10ms 开关一次，功耗不降；`recovery_samples>=3` 在约 30–50ms 就满足解锁，短暂电压尖峰即可解除保护。(b) 正常采样 1s 一次时 3 次去抖需 3s，与睡眠态行为不一致。(c) `status_led_update` 只用 `state->batt_low`（`wb_batt_low()` 排除了 crit），电量 ≤5% 进入 crit 后红灯慢闪反而消失，改为显示模式灯。(d) 锁定时直接 `module_off()+STOP`，未做主机侧按键释放，且锁定前若按住键有卡键风险。 |
@@ -331,19 +328,19 @@
 | P1-21 | `wf/port/fr2012a/platform/module/platform_dongle.c:280-286`；`wf/core/module/domain/link_controller.c:723-726`；`wf/core/module/infra/bond_store.c:250-277` | 模块每次与 Dongle `CONNECTED` 都无条件擦写 4KB 绑定扇区（无同值跳过），量产高频连接带来 Flash 磨损，并在链路活跃时产生阻塞擦写。 |
 | P1-22 | `keyboards/sk32/gh60/hardware.md:30-32,171-176`；`gh60.c:199-206`、`:503-504` | **硬件/软件交互需实测或改板**：`module_power(false)` 拉低 RF_EN 会同时切断 `+3.3V`，而 `+3.3V` 包含 SK32 的 VDDIO；此时 SK32 由 +5V 供电仍在运行（USB 模式/深睡循环），USB D+/D-、VBUS 检测、SWD、GPIO 等 VDDIO 域引脚可能通过 ESD 二极管向断电域反灌或处于不确定电平。文档已承认未实测；量产前必须验证或改为只断模组电源（隔离 VDDIO）。同时 `DC_EN` 的 +5V 给 MCU VDD，STOP 中不关闭。 |
 | P1-23 | `lib/src/core/wb_host.c:34-38`、`:84-139`、`:154-166`；`lib/src/app/wb_kbd.c:1415-1421`；`lib/src/core/wb_session.c:649-663` | 唤醒/启动窗口按键可靠性：`module_start` 有 100ms 上电等待 + SET_MODE/SET_PROFILE/GET_STATUS 握手，期间 `s_startup=true` 所有报告只进 4 项 FIFO + 状态合并 fallback；快速连击的按下/抬起会被覆盖成最终态，可能丢键（无丢键计数）。 |
-| P1-24 | `keymaps/via/keymap.c:53-57`；`keymaps/default/keymap.c:40-46`；`readme.md:294-333`；`keymaps/via/rules.mk`；`keyboard.json` | VIA 键位表与默认键位、README 三者不一致：`WB_KC_BLE` 在默认键位 FN+T、via 键位 FN+'、README 同时写「FN+T=BLE」「FN+T 已置空」「FN+'=BLE」；默认键位 FN+' 是 `'` 而不是 BLE。仓库内无 `via.json`/keyboard definition，VIA 构建无法自包含交付。**（键位部分已修复：`FN+T` 删除、default/via/README 统一为 `FN+'` = `WB_KC_BLE`；VIA 定义缺失仍待办）** |
+| P1-24 | `keymaps/via/keymap.c:53-57`；`keymaps/default/keymap.c:40-46`；`readme.md:294-333`；`keymaps/via/rules.mk`；`keyboard.json` | VIA 键位表与默认键位、README 三者不一致：`WB_KC_BLE` 在默认键位 FN+T、via 键位 FN+'、README 同时写「FN+T=BLE」「FN+T 已置空」「FN+'=BLE」；默认键位 FN+' 是 `'` 而不是 BLE。仓库内无 `via.json`/keyboard definition，VIA 构建无法自包含交付。**（键位部分已修复：`FN+T` 删除、default/via/README 统一为 `FN+'` = `WB_KC_BLE`；`via.json` 已补齐：61 键 KLE 布局 + 50 灯效 Lighting 菜单 + 8 项 customKeycodes）** |
 | P1-25 | `tmk_core/protocol/chibios/chibios.c:22-24,186-190`；`rules.mk`；`gh60.c:122-155` | `WB_WIRELESS_ENABLE` 在平台 `chibios.c` 中有三处条件编译（无线模式跳过 USB 挂起循环、枚举等待有限重试），但 GH60 的 `rules.mk` 从未定义该宏，相关保护全部是死代码。当前路径下 `gh60_usb_present()` 在 `USB_SUSPENDED` 返回 true 使键盘优先进入 USB，暂不直接触发挂死，但平台与板级假设脱节，一旦改动 USB/无线优先级容易踩坑。 |
 
 ## P2 / P3（中低优先级与清理项）
 
 | # | 位置 | 问题 |
 |---|---|---|
-| P2-1 | `keyboard.json:11-90`；`kbcu_rgb.c:38-73` | RGB 布局声明 75 个逻辑灯位（含 14 个无实体灯的空位），flags 全为 4；`RGB_MATRIX_LED_COUNT=75`，灯效计算和每帧 DMA 写入多余 14 个未装配通道，且 layout 与 61 键物理事实不一致。建议改成 61 项真实矩阵映射并修正 flags。 |
+| P2-1 | `keyboard.json:11-90`；`kbcu_rgb.c:38-73` | **已修复**：`keyboard.json` 的 `rgb_matrix.layout` 已收敛为 61 个真实装配灯位（与 61 键一一对应），不再包含 14 个空占位灯位，驱动按 17 列 × 5 行帧布局写入，未装配通道不再参与计算。遗留：61 个灯位的 `flags` 仍全为 4（KEYLIGHT），若要用 `Alphas Mods` 等按修饰键着色的灯效，需要给 Shift/Ctrl/Alt/GUI 灯位改为 1（MODIFIER）。 |
 | P2-2 | `gh60_log.c`、`mcuconf.h:26-27`、`gh60.c:525` | 调试日志在所有构建中常开（PD5 921600，开机横幅/事件日志），缺少 release 开关；量产不影响功能但增加功耗/EMI 与测试点暴露，建议用宏隔离或静默。 |
 | P2-3 | `gh60.c:604-618`、`:77-91`；`keymaps/*/keymap.c:56-63` | `QK_USER_0`（Mac 布局）在 USB 模式也切换并写 user EEPROM，但立即被 `OS_DETECTION` 分支覆盖，用户看到无效果；`process_detected_host_os_user` 与 `gh60_apply_host_os_layout` 两处重复维护同一逻辑。 |
 | P2-4 | `lib/src/core/wb_session.c:371-373` | `wb_mode_request()` 在 `s_mode_pending && s_pending_mode==target` 时直接返回，早于 `s_pending_pair` 设置；在模式切换在途时按 `WB_PAIR` 会丢掉配对意图且无事件提示。 |
-| P2-5 | `lib/src/app/wb_kbd.c:1071-1099`；`gh60.c:604-642` | 深睡中被 `WB_UNPAIR`/`WB_RESET` 唤醒时，唤醒流程尚处于 100ms 模组上电窗口（`s_power_off=true`），紧跟的 `wb_request(CLEAR_BOND/RESET)` 被静默丢弃，需再按一次。 |
-| P2-6 | `lib/src/app/wb_kbd.c:906-940`、`:959-972` | 无线且未插线时允许通过 `WB_MODE_NEXT`/`WB_KC_USB` 主动切到 USB 模式：模组断电、主机驱动切 USB，但无 USB 主机，键盘看起来「死机」（状态灯黄灯 15s 后灭），需再按模式键切回；建议无 USB 在位时禁止/提示或自动回退。 |
+| P2-5 | `lib/src/app/wb_kbd.c:1071-1099`；`gh60.c:1134-1152` | 深睡中被无线键唤醒时，唤醒流程尚处于 100ms 模组上电窗口（`s_power_off=true`），紧跟的 `wb_request(CLEAR_BOND)` 会被静默丢弃。恢复出厂（`GH60_FACTORY_RESET`）改为在 housekeeping 里串行下发，每步都先判 `wb_kbd_ready()`，因此会自动等到模组就绪；同时有 8s 超时兜底，超时后仍会清主控 EEPROM。 |
+| P2-6 | `lib/src/app/wb_kbd.c:906-940`、`:959-972` | 无线且未插线时允许通过 `WB_MODE_NEXT`/`WB_KC_USB` 切到 USB 模式导致“死机”观感。**已消除**：这两个键码已从固件删除，无线模式无法再主动切 USB。 |
 | P2-7 | `gh60.c:49-66,536` | BLE 名称取 `0x1FFFF7AC` 低 3 字节，文档/该地址与 STM32F0 UID 基址一致，但未在 SK32 数据手册核对且字节序未说明；不同批次 UID 低位碰撞/可预测性需确认（名称仅用于区分设备，风险低）。 |
 | P2-8 | `wf/core/module/domain/link_controller.c:2225-2247`；`wf/core/module/domain/pin_config.c:371-383` | 工厂复位与引脚默认恢复非原子：首个扇区失败即中止但调用方照常复位，可能半擦除；引脚默认先改运行态再写 Flash，写失败不回滚。 |
 | P2-9 | `wf/port/fr2012a/bridge_gatt_fr2012a.c:118` | 写 CCC 时未校验 `msg_len==2`，主机写 1 字节会越界读 2 字节（Boot 也注册了该 server 而 dongle 仅做 central）。 |
@@ -352,12 +349,12 @@
 | P2-12 | `wf/core/module/domain/power_manager.c:327-351`；`wf/app/module/app_main.c:596-599`；`wf/port/fr2012a/platform/module/platform_ble.c:629-636`；`wf/port/fr2012a/platform/module/batt_service.c:149-152` | 电量自采样每周期都发 `BATTERY_UPDATED` 并写 STATUS/通知，违背「只发一次」的设计注释；BLE 电量通知硬编码 conidx 0 且未校验 CCC，返回成功但实际未发。 |
 | P2-13 | `gh60.c:328-394`、`:396-403` | `idle_elapsed()` 每轮遍历矩阵行判断按键，防睡眠逻辑简单可用；但 `last_input_activity_elapsed()` 在 USB 模式下不刷新与无线共用（P1-3 根因）。 |
 | P2-14 | `keyboards/sk32/gh60/hardware.md:111-112`；`kbcu_matrix.c` | 原理图 KEY0 同时连 PD0/PD3，固件只用 PD3；若实装走 PD0 需改引脚/确认（硬件核对项）。 |
-| P2-15 | `lib/src/app/wb_keycodes.c`（整个文件）；`lib/wb.mk:18` | 旧版 `wb_process_record()` 仍编译但 GH60 走 `wb_kbd_process_record()`，代码路径重复且两套实现语义略有差异（如 mode_next 未同步 last_wireless_mode），容易误用。建议删除或加说明。 |
+| P2-15 | `lib/src/app/wb_keycodes.c`（整个文件）；`lib/wb.mk:18` | 旧版 `wb_process_record()` 仍编译但 GH60 走 `wb_kbd_process_record()`，代码路径重复。**已对齐**：两份实现都只保留 6 个 `WB_*`（`WB_KC_BLE`/`WB_KC_2G4`/`WB_PAIR`/`WB_PROFILE_1..3`），取值范围与语义一致，剩余差异仅在于 `wb_process_record` 直接走会话层；仍建议合并或删除其一。 |
 | P2-16 | `wf/core/module/domain/link_controller.c:2284`、`:816-819` | 连接参数更新只在加密后 3s 触发一次，`PARAM_UPDATED/REJECTED` 均无重试/降级策略，部分主机可能长期保持默认 30–50ms 间隔（触摸延迟/功耗都受影响）。 |
 | P2-17 | `wf/port/fr2012a/platform/module/platform_ble.c:283-305`、`dev_info_service.h:64-66` | BLE PnP 默认值与产品名仍是 `LD7_OLED`/`NUTWANG`/`KB-G9750`，依赖主控身份同步覆盖；同步失败或模块单独出货时会暴露旧产品身份（见 P1-8）。 |
 | P3-1 | 全仓库日志/注释 | 多处「LD7/KB17/旧 16KB/旧协议/CH582」历史注释与当前 GH60/FR2012A 事实不符，容易误导维护与产线。 |
 | P3-2 | `keyboards/sk32/gh60/dev-notes.md`、`readme.md` | 本机编译环境路径（`D:\GitHub\My\...`、`C:\Users\Z00398`）为旧机器，文档需更新后再交付工厂/团队。 |
-| P3-3 | `gh60.c:519-522` | `eeconfig_init_kb()` 只写 kb/magic，未清模块绑定/模组 NV；「恢复出厂」需同时清主控 EEPROM、模组 BLE 绑定、Dongle 绑定与配对信息（当前只能按键清绑定 + QK_CLEAR_EEPROM 分步做）。 |
+| P3-3 | `gh60.c:519-522`、`gh60.c:1007-1038` | `eeconfig_init_kb()` 只写 kb/magic，未清模块绑定/模组 NV。**已提供一键入口**：`GH60_FACTORY_RESET`（FN+Esc 长按 3s）先逐槽清 BLE 绑定（保留 Dongle），再 `eeconfig_init()` + `dynamic_keymap_reset()`；Dongle 侧绑定记录按需求保留，未提供清除入口。 |
 
 ## 文档 / 规格一致性汇总
 
@@ -367,7 +364,7 @@
 | 主控 SK32F077RxQ6 / hardware.md 写 SK32F077x8 / 注释写 128KB | 三处容量/型号描述不一致，需确认实装 |
 | FN+T = `WB_KC_BLE`；「原 FN+T 已置空」；FN+' 进最近 BLE 槽 | 现状（已统一）：`FN+T` 已删除（T 位透明），default 与 via 均为 `FN+'` = `WB_KC_BLE`，README 与本表一致 |
 | USB 在位时屏蔽模式切换键，但 `WB_PAIR` 仍可用 | `gh60.c:619` 把 `WB_PAIR` 一并屏蔽，且底层在 USB 在位执行配对会切走主机驱动 |
-| FN+N 清除「当前绑定」 | `WB_UNPAIR`=`WB_UNPAIR_ALL`=`CLEAR_BONDING`，模块清全部 BLE 绑定+Dongle 记录并复位 |
+| FN+N 清除「当前绑定」 | `FN+N` 现为 `GH60_MAC_TOGGLE`（只切 Mac/Win 键位，不清绑定）；清除绑定统一走 `FN+Esc` 长按 = 恢复出厂：逐槽 `CLEAR_BONDING(arg=0/1/2)` 清 BLE 三槽 + 清主控 EEPROM，保留 Dongle 绑定 |
 | USB 在位枚举即有线模式；拔线自动回落最近无线模式 | 拔线前 idle ≥5min 会直接进 STANDBY/OFFLINE；≥30min 直接 SLEEP，不会建立无线连接 |
 | 低电（未充电）红灯慢闪，优先级列表含低电 | `batt_crit` 后 `batt_low=false`，临界低电无红灯慢闪，显示模式灯 |
 | 模组默认 USB PID `0xFFC1`（protocol.md/README）；接收器 `0xFFC0`（board 头文件/初始化回退） | 两边默认不一致且模块 auto_sync 会推送 FFC1，导致重枚举与 NV 差异 |
