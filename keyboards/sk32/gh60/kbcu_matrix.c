@@ -274,8 +274,13 @@ void kbcu_suspend_enter(void) {
     EXTI->EMR |= mask;
     EXTI->IMR |= mask;
 
-    /* 丢掉挂起前残留的沿，避免第一次 WFE 立刻被旧事件唤醒 */
+    /* 丢弃挂起前残留的沿，避免第一次 WFE 立刻被旧事件唤醒 */
     EXTI->PR = mask;
+
+    /* 上拉建立时间：行线上挂着 15 条列线与二极管，内部上拉（数十 kΩ）
+     * 把线拉回高电平需要毫秒级时间。若切换后立刻采样会读回低电平，
+     * 被误判成“有键按下”，进而误唤醒主机（表现为主机反复 resume/复位）。 */
+    wait_ms(3);
 }
 
 uint32_t kbcu_suspend_keys_down(void) {
